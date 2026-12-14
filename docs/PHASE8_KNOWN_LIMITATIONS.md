@@ -1,0 +1,7 @@
+# AHENK — Phase 8 Bilinen Sınırlamalar
+
+1. **Tarayıcı / Rakip Video Erişimi (`BLOCKED`):** Bu oturumda Chrome DevTools uzaktan hata ayıklama bağlantı noktası (`DevToolsActivePort`) bulunmadığından `trylumn.xyz`, `verci.xyz` tanıtım videoları ve `instagram.com/p/DgJzUXYA5bF/` canlı tarayıcıda oynatılamamıştır. Rakip özeti yalnızca web arama önbelleğinden doğrulanan kamusal bilgilere dayanır.
+2. **Canlı Spotify & Fiziksel 3-Monitör Oturumu (`NOT TESTED — LIVE AUTHORIZATION REQUIRED`):** `-LiveSpotifyLyrics` ve `-LiveTriple` komutları kullanıcı onayı gereği çalıştırılmadı. Çoklu monitör (`1080x1920`, `1920x1080`, `1097x617`) sanal/simüle topoloji üzerinde doğrulandı; canlı Spotify oynatma sırasındaki gerçek 3-monitör görsel akışı fiziksel olarak doğrulanmayı bekliyor.
+3. **Fiziksel DWM Sunum Yenileme Hızı (`UNVERIFIED`):** `AdaptiveQualityController` WPF UI/Dispatcher + CPU rasterleştirme süresini raporlar; doğrudan DXGI / ETW DWM sunum gecikmesi ölçülmemektedir. `144 Hz / 180 Hz` donanım kare kararlılığı `UNVERIFIED` kabul edilmelidir.
+4. **`Version.cs` Etiketi:** `src/App/Version.cs` geriye dönük uyumluluk için `Version = "0.5.0"` ve `PhaseTag = "Phase 5.0"` sabitlerini korur.
+5. **Türkçe Kelime Zamanlama Tahmini:** Zaman etiketli kelime bilgisi (Enhanced LRC) olmayan normal LRC şarkılarında `WordTimingEstimator` hece ve noktalama ağırlıklı tahmin kullanır ve bunu arayüzde dürüstçe `"Tahmini"` olarak etiketler; vokal audio-text forced alignment (yapay zeka/ML modeli) mevcut sıfır-bağımlılık mimarisinde yer almaz.

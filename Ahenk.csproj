@@ -1,0 +1,108 @@
+<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)'==''">Debug</Configuration>
+    <Platform Condition="'$(Platform)'==''">x64</Platform>
+    <ApplicationIcon>Ahenk.ico</ApplicationIcon>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Ahenk</AssemblyName>
+    <RootNamespace>Ahenk</RootNamespace>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <DebugSymbols Condition="'$(Configuration)'=='Debug'">true</DebugSymbols>
+    <Optimize Condition="'$(Configuration)'=='Release'">true</Optimize>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System"/><Reference Include="System.Core"/><Reference Include="System.Runtime"/>
+    <Reference Include="System.Drawing"/><Reference Include="System.Windows.Forms"/>
+    <Reference Include="PresentationCore"/><Reference Include="PresentationFramework"/><Reference Include="WindowsBase"/>
+    <Reference Include="System.Xaml"/><Reference Include="System.Net.Http"/><Reference Include="System.Web.Extensions"/>
+    <Reference Include="System.Runtime.WindowsRuntime"><HintPath>$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows"><HintPath>$(MSBuildProgramFiles32)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd</HintPath><Private>false</Private></Reference>
+    <Compile Include="src\App\Program.cs"/>
+    <Compile Include="src\App\StudioCoordinator.cs"/>
+    <Compile Include="src\Services\Displays\PanoramaClock.cs"/>
+    <Compile Include="src\App\TrackTransitionController.cs"/>
+    <Compile Include="src\App\Version.cs"/>
+    <Compile Include="src\Domain\Models.cs"/>
+    <Compile Include="src\Domain\AppStatus.cs"/>
+    <Compile Include="src\Domain\LightSettings.cs"/>
+    <Compile Include="src\Domain\SceneStore.cs"/>
+    <Compile Include="src\Services\Audio\AudioDemandEvaluator.cs"/>
+    <Compile Include="src\Services\Audio\AudioFrame.cs"/>
+    <Compile Include="src\Services\Audio\AudioFrameChannel.cs"/>
+    <Compile Include="src\Services\Audio\AudioInterop.cs"/>
+    <Compile Include="src\Services\Audio\AudioMeter.cs"/>
+    <Compile Include="src\Services\Audio\AudioSpectrumService.cs"/>
+    <Compile Include="src\Services\Audio\BeatPulse.cs"/>
+    <Compile Include="src\Services\Audio\BeatTracker.cs"/>
+    <Compile Include="src\Services\Audio\FftProcessor.cs"/>
+    <Compile Include="src\Services\Displays\DisplayTopology.cs"/>
+    <Compile Include="src\Services\Displays\MultiDisplayCoordinator.cs"/>
+    <Compile Include="src\Services\Lighting\AdaptiveLightingDirector.cs"/>
+    <Compile Include="src\Services\Lighting\AdaptiveQualityController.cs"/>
+    <Compile Include="src\Services\Lighting\CinematicLightingBehaviors.cs"/>
+    <Compile Include="src\Services\Lighting\ColorScience.cs"/>
+    <Compile Include="src\Services\Lighting\ILightingBehavior.cs"/>
+    <Compile Include="src\Services\Lighting\LightField.cs"/>
+    <Compile Include="src\Services\Lighting\LightingBehaviors.cs"/>
+    <Compile Include="src\Services\Lighting\LightingEngine.cs"/>
+    <Compile Include="src\Services\Lighting\LightState.cs"/>
+    <Compile Include="src\Services\Lighting\PerimeterGeometry.cs"/>
+    <Compile Include="src\Services\Lighting\Phase8LightingBehaviors.cs"/>
+    <Compile Include="src\Services\Lighting\PresetStore.cs"/>
+    <Compile Include="src\Services\Lighting\SpatialLightProfile.cs"/>
+    <Compile Include="src\Services\Lyrics\ILyricsProvider.cs"/>
+    <Compile Include="src\Services\Lyrics\LrcParser.cs"/>
+    <Compile Include="src\Services\Lyrics\LyricsCacheStore.cs"/>
+    <Compile Include="src\Services\Lyrics\LyricsMatchScorer.cs"/>
+    <Compile Include="src\Services\Lyrics\LyricsService.cs"/>
+    <Compile Include="src\Services\Lyrics\WordTimingEstimator.cs"/>
+    <Compile Include="src\Services\Media\LocalAudioService.cs"/>
+    <Compile Include="src\Services\Media\PlaybackClock.cs"/>
+    <Compile Include="src\Services\Media\SpotifySessionService.cs"/>
+    <Compile Include="src\UI\Controls\AuroraAmbientBackground.cs"/>
+    <Compile Include="src\UI\Controls\ColorWheelControl.cs"/>
+    <Compile Include="src\UI\Controls\CoverPalette.cs"/>
+    <Compile Include="src\UI\Controls\GradientStripEditor.cs"/>
+    <Compile Include="src\UI\Controls\KaraokeRenderer.cs"/>
+    <Compile Include="src\UI\Controls\LightingEffectVisuals.cs"/>
+    <Compile Include="src\UI\Controls\LyricsDiagnosticsPanel.cs"/>
+    <Compile Include="src\UI\Controls\LyricStyleGalleryControl.cs"/>
+    <Compile Include="src\UI\Controls\OnboardingOverlay.cs"/>
+    <Compile Include="src\UI\Controls\PresetGalleryControl.cs"/>
+    <Compile Include="src\UI\Controls\Rim.cs"/>
+    <Compile Include="src\UI\Motion\AhenkMotion.cs"/>
+    <Compile Include="src\UI\LyricsEngine\AhenkSignatureRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\AlbumCanvasRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\CinematicRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\ConstellationRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\FloatingWordsRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\ILyricStyleRenderer.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricCueBuilder.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricFrameContext.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricLayoutEngine.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricMotionMath.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricStageHost.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricTimingPolicy.cs"/>
+    <Compile Include="src\UI\LyricsEngine\LyricTypographyEngine.cs"/>
+    <Compile Include="src\UI\LyricsEngine\Phase8LyricRenderers.cs"/>
+    <Compile Include="src\UI\LyricsEngine\SignatureAdditionalRenderers.cs"/>
+    <Compile Include="src\UI\Theme\AhenkDesignSystem.cs"/>
+    <Compile Include="src\UI\Windows\DisplaysManager.cs"/>
+    <Compile Include="src\UI\Windows\MiniPlayerWindow.cs"/>
+    <Compile Include="src\UI\Windows\OverlayWindow.cs"/>
+    <Compile Include="src\UI\Windows\PanoramaStageWindow.cs"/>
+    <Compile Include="src\UI\Windows\SessionStageWindow.cs"/>
+    <Compile Include="src\UI\Windows\StudioWindow.Phase5Shell.cs"/>
+    <Compile Include="src\UI\Windows\StudioWindow.Player.cs"/>
+    <Compile Include="src\UI\Windows\StudioWindow.cs"/>
+    <Compile Include="src\UI\Windows\TrayFlyoutWindow.cs"/>
+    <EmbeddedResource Include="Kiyida.jpg"><LogicalName>Ahenk.Kiyida.jpg</LogicalName></EmbeddedResource>
+    <Content Include="Demo.wav"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="Demo.lrc"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
+</Project>
+

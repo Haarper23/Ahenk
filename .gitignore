@@ -1,0 +1,16 @@
+/outputs/
+/phase55.patch
+/docs/visuals/*
+!/docs/visuals/phase8/
+*.exe
+*.pdb
+*.zip
+*.msi
+*.user
+*.suo
+*.log
+.env
+.env.*
+.vs/
+bin/
+obj/

@@ -1,0 +1,15 @@
+AHENK  •  Windows x64
+Hızlı başlangıç
+
+Paketi bir klasöre çıkar ve Ahenk.exe dosyasını aç. Daha önce açtığın bir sürüm varsa önce bildirim alanından kapat. Aynı anda yalnızca bir AHENK penceresi çalışır.
+
+Spotify masaüstünde bir parça çal veya Demoyu dinle seçeneğini kullan. Çevrimiçi söz arama açıksa AHENK parça adını, sanatçıyı, albümü ve süreyi LRCLIB’ye gönderir. Bunu sağ panelden kapatabilir ve LRC seç ile kendi dosyanı açabilirsin.
+
+Söz satırları
+Zaman çizgisinin altındaki işaretler satır başlangıçlarını gösterir. Uzun işaretler ilk satırı ve en az altı saniye arayla başlayan satırları belirtir. Bir noktaya gitmeden önce fareyi üzerinde tutarak sözlere bakabilirsin. Çizgiyi odakladıktan sonra sağ ve sol oklar beş saniye, Ctrl ile oklar söz başlangıçları arasında geçiş yapar. Spotify oturumunun konum değiştirmeyi desteklemesi gerekir.
+
+Zamanlama
+Kelime zamanları yoksa Spotify kelime akışı tahminidir. Şarkı Sözleri bölümünde üç dokunuşla gecikmeyi önizleyip Bu şarkı için kaydet ile saklayabilirsin. Ayar şarkının tamamını kaydırır.
+
+Panorama
+Ekranlar bölümünde kullanacağın monitörleri seç. Tek sahne için Panorama modunu aç. Varsayılan hız 60 FPS. Sahneler bölümünde İpek Akıntısı ile başla. Constellation Pro seçiliyken Söz stilini sabitle ve Parçaya göre sahne seçeneklerini birlikte açarsan Spotify parça değişiminde ışık efekti yenilenir, yazı stili korunur. Esc tam ekrandan çıkar.
