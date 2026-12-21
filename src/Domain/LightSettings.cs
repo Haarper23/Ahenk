@@ -53,6 +53,8 @@ namespace Ahenk.Domain
         public string SurroundBorderMode { get; set; }
         public string SurroundLightPattern { get; set; }
         public Dictionary<string, string> StudioRoles { get; set; }
+        public Dictionary<string, string> DualRoles { get; set; }
+        public List<string> GloballyDisabledDisplayIds { get; set; }
 
         public DisplayLayoutProfile()
         {
@@ -60,6 +62,8 @@ namespace Ahenk.Domain
             Name = "Düzen";
             SelectedDisplayIds = new List<string>();
             StudioRoles = new Dictionary<string, string>();
+            DualRoles = new Dictionary<string, string>();
+            GloballyDisabledDisplayIds = new List<string>();
         }
     }
 
@@ -294,12 +298,15 @@ namespace Ahenk.Domain
         public bool UseDynamicAccent { get; set; }
         public bool RightPanelOpen { get; set; }
         public bool NavCollapsed { get; set; }
+        public bool TrayExpanded { get; set; }
         public bool OnboardingCompleted { get; set; }
         public string ActiveSceneId { get; set; }
 
         public bool PanoramaSelectionCleared { get; set; }
         public List<string> SelectedDisplayIds { get; set; }
         public Dictionary<string, string> StudioRoles { get; set; }
+        public Dictionary<string, string> DualRoles { get; set; }
+        public List<string> GloballyDisabledDisplayIds { get; set; }
         public List<DisplayLayoutProfile> SavedDisplayProfiles { get; set; }
         public string MultiDisplayMode { get; set; }
         public string PanoramaLayoutMode { get; set; }
@@ -315,10 +322,69 @@ namespace Ahenk.Domain
         public string MiniPlayerLayout { get; set; }
         public bool MiniPlayerTopmost { get; set; }
 
+        // Phase 9.6: Cinematic Lyrics, Story Mode, Cross-Display Choreography & Direction
+        public bool MessengerTypingAnticipation { get; set; }
+        public string MessengerLayout { get; set; }
+        public bool CodeFlowStoryEnabled { get; set; }
+        public string DualChoreographyMode { get; set; }
+        public bool IntelligentDirectionEnabled { get; set; }
+        public string CodeFlowStoryMode { get; set; }
+        public Dictionary<string, string> CodeFlowCustomStoryPaths { get; set; }
+        public Dictionary<string, int> PerAudioDeviceOffsetsMs { get; set; }
+        public Dictionary<string, int> PerTrackOffsetsMs { get; set; }
+
+        public int GetTrackOffsetMs(string trackKey)
+        {
+            if (string.IsNullOrWhiteSpace(trackKey) || PerTrackOffsetsMs == null) return 0;
+            int v;
+            if (PerTrackOffsetsMs.TryGetValue(trackKey.Trim(), out v))
+                return Math.Max(-5000, Math.Min(5000, v));
+            return 0;
+        }
+
+        public void SetTrackOffsetMs(string trackKey, int offsetMs)
+        {
+            if (string.IsNullOrWhiteSpace(trackKey)) return;
+            if (PerTrackOffsetsMs == null)
+                PerTrackOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int clamped = Math.Max(-5000, Math.Min(5000, offsetMs));
+            if (clamped == 0) PerTrackOffsetsMs.Remove(trackKey.Trim());
+            else PerTrackOffsetsMs[trackKey.Trim()] = clamped;
+        }
+
+        public int GetEffectiveLyricOffsetMs(string trackKey, string deviceId)
+        {
+            return GlobalLyricOffsetMs + GetTrackOffsetMs(trackKey) + GetDeviceOffsetMs(deviceId);
+        }
+
+        public int GetDeviceOffsetMs(string deviceId)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId) || PerAudioDeviceOffsetsMs == null) return 0;
+            int v;
+            if (PerAudioDeviceOffsetsMs.TryGetValue(deviceId.Trim(), out v))
+                return Math.Max(-1000, Math.Min(1000, v));
+            return 0;
+        }
+
+        public void SetDeviceOffsetMs(string deviceId, int offsetMs)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId)) return;
+            if (PerAudioDeviceOffsetsMs == null)
+                PerAudioDeviceOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            PerTrackOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int clamped = Math.Max(-1000, Math.Min(1000, offsetMs));
+            if (clamped == 0) PerAudioDeviceOffsetsMs.Remove(deviceId.Trim());
+            else PerAudioDeviceOffsetsMs[deviceId.Trim()] = clamped;
+        }
+
         // Phase 8: Fullscreen 5-mode Experience, Transitions, Constellation Density & Lighting 2.0 Director
         public bool ShowVinylPlatter { get; set; }
+        public string ArtworkPresentationMode { get; set; }
         public string FullscreenMode { get; set; }
         public bool CinemaAlbumOnRight { get; set; }
+        public int AmbientIdleMinutes { get; set; }
+        public string AmbientBackdrop { get; set; }
+        public string AmbientWallpaperPath { get; set; }
         public bool ScreensaverShowClock { get; set; }
         public bool ScreensaverOledShift { get; set; }
         public double ScreensaverDimPercent { get; set; }
@@ -326,6 +392,41 @@ namespace Ahenk.Domain
         public string LightingDirectorMode { get; set; }
         public string ConstellationDensity { get; set; }
         public bool ShowInstrumentalCountdown { get; set; }
+
+        // Phase 9.7.5: Code Flow Studio settings (backward-compatible)
+        public string CodeFlowExperience { get; set; }
+        public string CodeFlowLanguage { get; set; }
+        public string CodeFlowTheme { get; set; }
+        public string CodeFlowTypingStyle { get; set; }
+        public string CodeFlowCursorStyle { get; set; }
+        public string CodeFlowCursorTheme { get; set; }
+        public double CodeFlowCursorSize { get; set; }
+        public double CodeFlowCursorGlow { get; set; }
+        public bool CodeFlowAutoCloseBrackets { get; set; }
+        public bool CodeFlowGhostText { get; set; }
+        public bool CodeFlowAutocomplete { get; set; }
+        public double CodeFlowTypingIntensity { get; set; }
+        public bool CodeFlowCameraEnabled { get; set; }
+        public double CodeFlowCameraStrength { get; set; }
+        public double CodeFlowZoomIntensity { get; set; }
+        public bool CodeFlowHorizontalTracking { get; set; }
+        public bool CodeFlowVerticalTracking { get; set; }
+        public double CodeFlowFocusDepth { get; set; }
+        public bool CodeFlowShowTabs { get; set; }
+        public bool CodeFlowShowBreadcrumbs { get; set; }
+        public bool CodeFlowShowLineNumbers { get; set; }
+        public bool CodeFlowShowIndentGuides { get; set; }
+        public bool CodeFlowShowAlbumCard { get; set; }
+        public bool CodeFlowShowOriginalLyrics { get; set; }
+        public double CodeFlowEditorWidthPercent { get; set; }
+        public bool CodeFlowSearchOverlays { get; set; }
+        public bool CodeFlowDiagnosticsWidgets { get; set; }
+        public bool CodeFlowTerminalEvents { get; set; }
+        public bool CodeFlowChorusIntelligence { get; set; }
+        public string CodeFlowStoryFrequency { get; set; }
+        public bool CodeFlowHighContrast { get; set; }
+        public bool CodeFlowReducedGlow { get; set; }
+        public bool CodeFlowDisableFlashing { get; set; }
 
         public LightSettings()
         {
@@ -465,10 +566,13 @@ namespace Ahenk.Domain
             UseDynamicAccent = true;
             RightPanelOpen = true;
             NavCollapsed = false;
+            TrayExpanded = false;
             OnboardingCompleted = false;
             ActiveSceneId = "golden-constellation";
 
             StudioRoles = new Dictionary<string, string>();
+            DualRoles = new Dictionary<string, string>();
+            GloballyDisabledDisplayIds = new List<string>();
             SavedDisplayProfiles = new List<DisplayLayoutProfile>();
             SelectedDisplayIds = new List<string>();
             MultiDisplayMode = "Panorama";
@@ -485,8 +589,10 @@ namespace Ahenk.Domain
             MiniPlayerLayout = "Compact";
             MiniPlayerTopmost = true;
             ShowVinylPlatter = true;
+            ArtworkPresentationMode = "ClassicVinyl";
             FullscreenMode = "AhenkCinema";
             CinemaAlbumOnRight = false;
+            AmbientBackdrop = "Aurora";
             ScreensaverShowClock = true;
             ScreensaverOledShift = true;
             ScreensaverDimPercent = 75;
@@ -494,6 +600,48 @@ namespace Ahenk.Domain
             LightingDirectorMode = "Manual";
             ConstellationDensity = "Standard";
             ShowInstrumentalCountdown = true;
+            MessengerTypingAnticipation = true;
+            MessengerLayout = "Auto";
+            CodeFlowStoryEnabled = true;
+            DualChoreographyMode = "Relay";
+            IntelligentDirectionEnabled = true;
+            CodeFlowStoryMode = "Automatic";
+            CodeFlowExperience = "AutomaticDirector";
+            CodeFlowLanguage = "Automatic";
+            CodeFlowTheme = "AlbumAdaptive";
+            CodeFlowTypingStyle = "CharacterByCharacter";
+            CodeFlowCursorStyle = "Block";
+            CodeFlowCursorTheme = "RosePink";
+            CodeFlowCursorSize = 1.0;
+            CodeFlowCursorGlow = 75.0;
+            CodeFlowAutoCloseBrackets = true;
+            CodeFlowGhostText = true;
+            CodeFlowAutocomplete = true;
+            CodeFlowTypingIntensity = 80.0;
+            CodeFlowCameraEnabled = true;
+            CodeFlowCameraStrength = 70.0;
+            CodeFlowZoomIntensity = 65.0;
+            CodeFlowHorizontalTracking = true;
+            CodeFlowVerticalTracking = true;
+            CodeFlowFocusDepth = 65.0;
+            CodeFlowShowTabs = true;
+            CodeFlowShowBreadcrumbs = true;
+            CodeFlowShowLineNumbers = true;
+            CodeFlowShowIndentGuides = true;
+            CodeFlowShowAlbumCard = true;
+            CodeFlowShowOriginalLyrics = false;
+            CodeFlowEditorWidthPercent = 76.0;
+            CodeFlowSearchOverlays = true;
+            CodeFlowDiagnosticsWidgets = true;
+            CodeFlowTerminalEvents = true;
+            CodeFlowChorusIntelligence = true;
+            CodeFlowStoryFrequency = "Balanced";
+            CodeFlowHighContrast = false;
+            CodeFlowReducedGlow = false;
+            CodeFlowDisableFlashing = false;
+            CodeFlowCustomStoryPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            PerAudioDeviceOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            PerTrackOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         }
 
         public void ResetLyricsToDefaults()
@@ -539,6 +687,44 @@ namespace Ahenk.Domain
             DesktopLyricsCustomY = d.DesktopLyricsCustomY;
             DesktopLyricsShowPlate = d.DesktopLyricsShowPlate;
             DesktopLyricsUseActiveStyle = d.DesktopLyricsUseActiveStyle;
+            MessengerTypingAnticipation = d.MessengerTypingAnticipation;
+            MessengerLayout = d.MessengerLayout;
+            CodeFlowStoryEnabled = d.CodeFlowStoryEnabled;
+            DualChoreographyMode = d.DualChoreographyMode;
+            IntelligentDirectionEnabled = d.IntelligentDirectionEnabled;
+            CodeFlowStoryMode = d.CodeFlowStoryMode;
+            CodeFlowExperience = d.CodeFlowExperience;
+            CodeFlowLanguage = d.CodeFlowLanguage;
+            CodeFlowTheme = d.CodeFlowTheme;
+            CodeFlowTypingStyle = d.CodeFlowTypingStyle;
+            CodeFlowCursorStyle = d.CodeFlowCursorStyle;
+            CodeFlowCursorSize = d.CodeFlowCursorSize;
+            CodeFlowCursorGlow = d.CodeFlowCursorGlow;
+            CodeFlowAutoCloseBrackets = d.CodeFlowAutoCloseBrackets;
+            CodeFlowGhostText = d.CodeFlowGhostText;
+            CodeFlowAutocomplete = d.CodeFlowAutocomplete;
+            CodeFlowTypingIntensity = d.CodeFlowTypingIntensity;
+            CodeFlowCameraEnabled = d.CodeFlowCameraEnabled;
+            CodeFlowCameraStrength = d.CodeFlowCameraStrength;
+            CodeFlowZoomIntensity = d.CodeFlowZoomIntensity;
+            CodeFlowHorizontalTracking = d.CodeFlowHorizontalTracking;
+            CodeFlowVerticalTracking = d.CodeFlowVerticalTracking;
+            CodeFlowFocusDepth = d.CodeFlowFocusDepth;
+            CodeFlowShowTabs = d.CodeFlowShowTabs;
+            CodeFlowShowBreadcrumbs = d.CodeFlowShowBreadcrumbs;
+            CodeFlowShowLineNumbers = d.CodeFlowShowLineNumbers;
+            CodeFlowShowIndentGuides = d.CodeFlowShowIndentGuides;
+            CodeFlowShowAlbumCard = d.CodeFlowShowAlbumCard;
+            CodeFlowShowOriginalLyrics = d.CodeFlowShowOriginalLyrics;
+            CodeFlowEditorWidthPercent = d.CodeFlowEditorWidthPercent;
+            CodeFlowSearchOverlays = d.CodeFlowSearchOverlays;
+            CodeFlowDiagnosticsWidgets = d.CodeFlowDiagnosticsWidgets;
+            CodeFlowTerminalEvents = d.CodeFlowTerminalEvents;
+            CodeFlowChorusIntelligence = d.CodeFlowChorusIntelligence;
+            CodeFlowStoryFrequency = d.CodeFlowStoryFrequency;
+            CodeFlowHighContrast = d.CodeFlowHighContrast;
+            CodeFlowReducedGlow = d.CodeFlowReducedGlow;
+            CodeFlowDisableFlashing = d.CodeFlowDisableFlashing;
         }
 
         public static string NormalizeConstellationTheme(string v)
@@ -570,6 +756,141 @@ namespace Ahenk.Domain
         {
             if (v == "Left" || v == "Center" || v == "Right") return v;
             return "Center";
+        }
+
+        public static double NormalizeLyricSize(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0) return 30;
+            // Safe migration for Beta 1 Tray bug that saved normalized 0.7..1.5 multipliers instead of 16..64 pt
+            if (value >= 0.5 && value <= 2.0)
+                return Math.Max(16, Math.Min(64, Math.Round(value * 30.0)));
+            return Math.Max(16, Math.Min(64, Math.Round(value)));
+        }
+
+        public static readonly string[] CanonicalQuickMonitorRoles = new[]
+        {
+            "Main", "Companion", "AlbumCanvas", "Ambient", "Mirror", "Disabled"
+        };
+
+        public static string NormalizeMonitorRole(string role)
+        {
+            if (string.IsNullOrWhiteSpace(role)) return "";
+            string r = role.Trim();
+            if (string.Equals(r, "Ana", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Main", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "MainLyrics", StringComparison.OrdinalIgnoreCase))
+                return "Main";
+            if (string.Equals(r, "Eşlikçi", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Eslikci", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Companion", StringComparison.OrdinalIgnoreCase))
+                return "Companion";
+            if (string.Equals(r, "Albüm", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Album", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "AlbumCanvas", StringComparison.OrdinalIgnoreCase))
+                return "AlbumCanvas";
+            if (string.Equals(r, "Ambient", StringComparison.OrdinalIgnoreCase))
+                return "Ambient";
+            if (string.Equals(r, "Aynala", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Mirror", StringComparison.OrdinalIgnoreCase))
+                return "Mirror";
+            if (string.Equals(r, "Kapalı", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Kapali", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Disabled", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Off", StringComparison.OrdinalIgnoreCase))
+                return "Disabled";
+            if (string.Equals(r, "Clock", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r, "Relay", StringComparison.OrdinalIgnoreCase))
+                return r;
+            // Preserve valid LyricStyleId roles for backward compatibility
+            if (Enum.IsDefined(typeof(LyricStyleId), r))
+                return r;
+            return "";
+        }
+
+        public void SetDisplayGloballyDisabled(string deviceId, bool disabled)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId)) return;
+            if (GloballyDisabledDisplayIds == null) GloballyDisabledDisplayIds = new List<string>();
+            int idx = GloballyDisabledDisplayIds.FindIndex(x => string.Equals(x, deviceId, StringComparison.OrdinalIgnoreCase));
+            if (disabled && idx < 0) GloballyDisabledDisplayIds.Add(deviceId);
+            else if (!disabled && idx >= 0) GloballyDisabledDisplayIds.RemoveAt(idx);
+        }
+
+        public bool IsDisplayGloballyDisabled(string deviceId)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId) || GloballyDisabledDisplayIds == null) return false;
+            return GloballyDisabledDisplayIds.Exists(x => string.Equals(x, deviceId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public void SetCanonicalMonitorRole(string deviceId, string role)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId)) return;
+            bool isDual = string.Equals(MultiDisplayMode, "DualPerspective", StringComparison.OrdinalIgnoreCase);
+            if (StudioRoles == null) StudioRoles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (DualRoles == null) DualRoles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var activeMap = isDual ? DualRoles : StudioRoles;
+
+            if (string.IsNullOrWhiteSpace(role) || string.Equals(role, "Auto", StringComparison.OrdinalIgnoreCase))
+            {
+                // Auto clears ONLY the active mode's preference and clears global disable so user can re-enable cleanly
+                activeMap.Remove(deviceId);
+                SetDisplayGloballyDisabled(deviceId, false);
+                return;
+            }
+            string norm = NormalizeMonitorRole(role);
+            if (string.IsNullOrEmpty(norm)) norm = role.Trim();
+            // Mode isolation: write ONLY to active mode's role map; never overwrite the inactive mode!
+            activeMap[deviceId] = norm;
+            if (!IsDisabledMonitorRole(norm))
+                SetDisplayGloballyDisabled(deviceId, false);
+        }
+
+        public string GetActiveModeMonitorRole(string deviceId)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId)) return "";
+            if (IsDisplayGloballyDisabled(deviceId)) return "Disabled";
+            bool isDual = string.Equals(MultiDisplayMode, "DualPerspective", StringComparison.OrdinalIgnoreCase);
+            string val = null;
+            if (isDual)
+            {
+                if (DualRoles != null) DualRoles.TryGetValue(deviceId, out val);
+            }
+            else
+            {
+                if (StudioRoles != null) StudioRoles.TryGetValue(deviceId, out val);
+            }
+            return string.IsNullOrWhiteSpace(val) ? "" : NormalizeMonitorRole(val);
+        }
+
+        public static bool IsDisabledMonitorRole(string role)
+        {
+            return string.Equals(NormalizeMonitorRole(role), "Disabled", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string GetMonitorRoleLabelTr(string role)
+        {
+            string norm = NormalizeMonitorRole(role);
+            if (norm == "Main") return "Ana";
+            if (norm == "Companion") return "Eşlikçi";
+            if (norm == "AlbumCanvas") return "Albüm";
+            if (norm == "Ambient") return "Ambient";
+            if (norm == "Mirror") return "Aynala";
+            if (norm == "Disabled") return "Kapalı";
+            if (norm == "Clock") return "Saat";
+            if (norm == "Relay") return "Satır Devri";
+            return string.IsNullOrEmpty(norm) ? "Otomatik" : norm;
+        }
+
+        static void MigrateRoleMap(Dictionary<string, string> map)
+        {
+            if (map == null || map.Count == 0) return;
+            var keys = new List<string>(map.Keys);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string k = keys[i];
+                string norm = NormalizeMonitorRole(map[k]);
+                if (!string.IsNullOrEmpty(norm)) map[k] = norm;
+            }
         }
 
         public static string NormalizeMode(string mode)
@@ -617,6 +938,88 @@ namespace Ahenk.Domain
             if (string.Equals(mode, "MusicReactiveOnly", StringComparison.OrdinalIgnoreCase))
                 return "MusicReactiveOnly";
             return "Manual";
+        }
+
+        public static string NormalizeMessengerLayout(string layout)
+        {
+            if (layout == "Left" || layout == "Dialogue" || layout == "Auto" || layout == "Centered")
+                return layout;
+            return "Auto";
+        }
+
+        public static string NormalizeCodeFlowStoryMode(string mode)
+        {
+            if (string.Equals(mode, "Custom", StringComparison.OrdinalIgnoreCase))
+                return "Custom";
+            return "Automatic";
+        }
+
+        public static string NormalizeCodeFlowExperience(string mode)
+        {
+            if (mode == "AutomaticDirector" || mode == "CinematicIDE" || mode == "ClassicIDE"
+                || mode == "MinimalCode" || mode == "StoryMode" || mode == "ClassicCodeFlow")
+                return mode;
+            return "AutomaticDirector";
+        }
+
+        public static string NormalizeCodeFlowLanguage(string lang)
+        {
+            if (lang == "Automatic" || lang == "JavaScript" || lang == "TypeScript" || lang == "Python")
+                return lang;
+            return "Automatic";
+        }
+
+        public static string NormalizeCodeFlowTheme(string theme)
+        {
+            if (theme == "Midnight" || theme == "Obsidian" || theme == "NeonCircuit"
+                || theme == "CherryByte" || theme == "Nordic" || theme == "AlbumAdaptive")
+                return theme;
+            return "AlbumAdaptive";
+        }
+
+        public static string NormalizeCodeFlowTypingStyle(string style)
+        {
+            if (style == "CharacterByCharacter" || style == "WordBurst" || style == "Adaptive")
+                return style;
+            return "CharacterByCharacter";
+        }
+
+        public static string NormalizeCodeFlowCursorStyle(string style)
+        {
+            if (style == "Block" || style == "Bar" || style == "Underline")
+                return style;
+            return "Block";
+        }
+
+        public static string NormalizeCodeFlowCursorTheme(string theme)
+        {
+            if (theme == "RosePink" || theme == "AlbumAdaptive" || theme == "Cyan"
+                || theme == "White" || theme == "Amber" || theme == "Custom")
+                return theme;
+            return "RosePink";
+        }
+
+        public static string NormalizeCodeFlowStoryFrequency(string freq)
+        {
+            if (freq == "Low" || freq == "Balanced" || freq == "High")
+                return freq;
+            return "Balanced";
+        }
+
+        public static string NormalizeDualChoreographyMode(string mode)
+        {
+            if (mode == "Relay" || mode == "WordJourney" || mode == "FocusTransfer"
+                || mode == "CinematicPanorama" || mode == "CompanionDisplay" || mode == "AdaptiveArrangement")
+                return mode;
+            return "Relay";
+        }
+
+        public static string NormalizeAmbientBackdrop(string backdrop)
+        {
+            if (backdrop == "Aurora" || backdrop == "Midnight" || backdrop == "Album" || backdrop == "Custom"
+                || backdrop == "DeepSpace" || backdrop == "MidnightOcean" || backdrop == "MountainDusk" || backdrop == "PureBlackOled")
+                return backdrop;
+            return "Aurora";
         }
 
         public static string NormalizeConstellationDensity(string density)
@@ -796,11 +1199,13 @@ namespace Ahenk.Domain
             if (raw.IndexOf("\"UseDynamicAccent\"", StringComparison.Ordinal) < 0) loaded.UseDynamicAccent = d.UseDynamicAccent;
             if (raw.IndexOf("\"RightPanelOpen\"", StringComparison.Ordinal) < 0) loaded.RightPanelOpen = d.RightPanelOpen;
             if (raw.IndexOf("\"NavCollapsed\"", StringComparison.Ordinal) < 0) loaded.NavCollapsed = d.NavCollapsed;
+            if (raw.IndexOf("\"TrayExpanded\"", StringComparison.Ordinal) < 0) loaded.TrayExpanded = d.TrayExpanded;
             if (raw.IndexOf("\"OnboardingCompleted\"", StringComparison.Ordinal) < 0) loaded.OnboardingCompleted = !string.IsNullOrWhiteSpace(raw);
             if (string.IsNullOrWhiteSpace(loaded.ActiveSceneId)) loaded.ActiveSceneId = d.ActiveSceneId;
             if (loaded.SelectedDisplayIds == null) loaded.SelectedDisplayIds = new List<string>();
             if (loaded.SavedDisplayProfiles == null) loaded.SavedDisplayProfiles = new List<DisplayLayoutProfile>();
             if (loaded.StudioRoles == null) loaded.StudioRoles = new Dictionary<string, string>();
+            if (loaded.DualRoles == null) loaded.DualRoles = new Dictionary<string, string>();
             if (raw.IndexOf("\"MultiDisplayMode\"", StringComparison.Ordinal) < 0) loaded.MultiDisplayMode = d.MultiDisplayMode;
             if (raw.IndexOf("\"PanoramaLayoutMode\"", StringComparison.Ordinal) < 0) loaded.PanoramaLayoutMode = d.PanoramaLayoutMode;
             if (raw.IndexOf("\"PanoramaFlowDirection\"", StringComparison.Ordinal) < 0) loaded.PanoramaFlowDirection = d.PanoramaFlowDirection;
@@ -813,6 +1218,7 @@ namespace Ahenk.Domain
             if (raw.IndexOf("\"SurroundLightPattern\"", StringComparison.Ordinal) < 0) loaded.SurroundLightPattern = d.SurroundLightPattern;
             if (raw.IndexOf("\"MiniPlayerLayout\"", StringComparison.Ordinal) < 0) loaded.MiniPlayerLayout = d.MiniPlayerLayout;
             if (raw.IndexOf("\"ShowVinylPlatter\"", StringComparison.Ordinal) < 0) loaded.ShowVinylPlatter = d.ShowVinylPlatter;
+            if (string.IsNullOrWhiteSpace(loaded.ArtworkPresentationMode)) loaded.ArtworkPresentationMode = loaded.ShowVinylPlatter ? "ClassicVinyl" : "CleanArtwork";
             if (raw.IndexOf("\"FullscreenMode\"", StringComparison.Ordinal) < 0) loaded.FullscreenMode = d.FullscreenMode;
             if (raw.IndexOf("\"ScreensaverShowClock\"", StringComparison.Ordinal) < 0) loaded.ScreensaverShowClock = d.ScreensaverShowClock;
             if (raw.IndexOf("\"ScreensaverOledShift\"", StringComparison.Ordinal) < 0) loaded.ScreensaverOledShift = d.ScreensaverOledShift;
@@ -822,6 +1228,48 @@ namespace Ahenk.Domain
             if (raw.IndexOf("\"ConstellationDensity\"", StringComparison.Ordinal) < 0) loaded.ConstellationDensity = d.ConstellationDensity;
             if (raw.IndexOf("\"ShowInstrumentalCountdown\"", StringComparison.Ordinal) < 0) loaded.ShowInstrumentalCountdown = d.ShowInstrumentalCountdown;
             if (raw.IndexOf("\"MiniPlayerTopmost\"", StringComparison.Ordinal) < 0) loaded.MiniPlayerTopmost = d.MiniPlayerTopmost;
+            if (raw.IndexOf("\"MessengerTypingAnticipation\"", StringComparison.Ordinal) < 0) loaded.MessengerTypingAnticipation = d.MessengerTypingAnticipation;
+            if (raw.IndexOf("\"MessengerLayout\"", StringComparison.Ordinal) < 0) loaded.MessengerLayout = d.MessengerLayout;
+            if (raw.IndexOf("\"CodeFlowStoryEnabled\"", StringComparison.Ordinal) < 0) loaded.CodeFlowStoryEnabled = d.CodeFlowStoryEnabled;
+            if (raw.IndexOf("\"DualChoreographyMode\"", StringComparison.Ordinal) < 0) loaded.DualChoreographyMode = d.DualChoreographyMode;
+            if (raw.IndexOf("\"IntelligentDirectionEnabled\"", StringComparison.Ordinal) < 0) loaded.IntelligentDirectionEnabled = d.IntelligentDirectionEnabled;
+            if (raw.IndexOf("\"CodeFlowStoryMode\"", StringComparison.Ordinal) < 0) loaded.CodeFlowStoryMode = d.CodeFlowStoryMode;
+            if (raw.IndexOf("\"CodeFlowExperience\"", StringComparison.Ordinal) < 0) loaded.CodeFlowExperience = d.CodeFlowExperience;
+            if (raw.IndexOf("\"CodeFlowLanguage\"", StringComparison.Ordinal) < 0) loaded.CodeFlowLanguage = d.CodeFlowLanguage;
+            if (raw.IndexOf("\"CodeFlowTheme\"", StringComparison.Ordinal) < 0) loaded.CodeFlowTheme = d.CodeFlowTheme;
+            if (raw.IndexOf("\"CodeFlowTypingStyle\"", StringComparison.Ordinal) < 0) loaded.CodeFlowTypingStyle = d.CodeFlowTypingStyle;
+            if (raw.IndexOf("\"CodeFlowCursorStyle\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCursorStyle = d.CodeFlowCursorStyle;
+            if (raw.IndexOf("\"CodeFlowCursorTheme\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCursorTheme = d.CodeFlowCursorTheme;
+            if (raw.IndexOf("\"CodeFlowCursorSize\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCursorSize = d.CodeFlowCursorSize;
+            if (raw.IndexOf("\"CodeFlowCursorGlow\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCursorGlow = d.CodeFlowCursorGlow;
+            if (raw.IndexOf("\"CodeFlowAutoCloseBrackets\"", StringComparison.Ordinal) < 0) loaded.CodeFlowAutoCloseBrackets = d.CodeFlowAutoCloseBrackets;
+            if (raw.IndexOf("\"CodeFlowGhostText\"", StringComparison.Ordinal) < 0) loaded.CodeFlowGhostText = d.CodeFlowGhostText;
+            if (raw.IndexOf("\"CodeFlowAutocomplete\"", StringComparison.Ordinal) < 0) loaded.CodeFlowAutocomplete = d.CodeFlowAutocomplete;
+            if (raw.IndexOf("\"CodeFlowTypingIntensity\"", StringComparison.Ordinal) < 0) loaded.CodeFlowTypingIntensity = d.CodeFlowTypingIntensity;
+            if (raw.IndexOf("\"CodeFlowCameraEnabled\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCameraEnabled = d.CodeFlowCameraEnabled;
+            if (raw.IndexOf("\"CodeFlowCameraStrength\"", StringComparison.Ordinal) < 0) loaded.CodeFlowCameraStrength = d.CodeFlowCameraStrength;
+            if (raw.IndexOf("\"CodeFlowZoomIntensity\"", StringComparison.Ordinal) < 0) loaded.CodeFlowZoomIntensity = d.CodeFlowZoomIntensity;
+            if (raw.IndexOf("\"CodeFlowHorizontalTracking\"", StringComparison.Ordinal) < 0) loaded.CodeFlowHorizontalTracking = d.CodeFlowHorizontalTracking;
+            if (raw.IndexOf("\"CodeFlowVerticalTracking\"", StringComparison.Ordinal) < 0) loaded.CodeFlowVerticalTracking = d.CodeFlowVerticalTracking;
+            if (raw.IndexOf("\"CodeFlowFocusDepth\"", StringComparison.Ordinal) < 0) loaded.CodeFlowFocusDepth = d.CodeFlowFocusDepth;
+            if (raw.IndexOf("\"CodeFlowShowTabs\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowTabs = d.CodeFlowShowTabs;
+            if (raw.IndexOf("\"CodeFlowShowBreadcrumbs\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowBreadcrumbs = d.CodeFlowShowBreadcrumbs;
+            if (raw.IndexOf("\"CodeFlowShowLineNumbers\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowLineNumbers = d.CodeFlowShowLineNumbers;
+            if (raw.IndexOf("\"CodeFlowShowIndentGuides\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowIndentGuides = d.CodeFlowShowIndentGuides;
+            if (raw.IndexOf("\"CodeFlowShowAlbumCard\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowAlbumCard = d.CodeFlowShowAlbumCard;
+            if (raw.IndexOf("\"CodeFlowShowOriginalLyrics\"", StringComparison.Ordinal) < 0) loaded.CodeFlowShowOriginalLyrics = d.CodeFlowShowOriginalLyrics;
+            if (raw.IndexOf("\"CodeFlowEditorWidthPercent\"", StringComparison.Ordinal) < 0) loaded.CodeFlowEditorWidthPercent = d.CodeFlowEditorWidthPercent;
+            if (raw.IndexOf("\"CodeFlowSearchOverlays\"", StringComparison.Ordinal) < 0) loaded.CodeFlowSearchOverlays = d.CodeFlowSearchOverlays;
+            if (raw.IndexOf("\"CodeFlowDiagnosticsWidgets\"", StringComparison.Ordinal) < 0) loaded.CodeFlowDiagnosticsWidgets = d.CodeFlowDiagnosticsWidgets;
+            if (raw.IndexOf("\"CodeFlowTerminalEvents\"", StringComparison.Ordinal) < 0) loaded.CodeFlowTerminalEvents = d.CodeFlowTerminalEvents;
+            if (raw.IndexOf("\"CodeFlowChorusIntelligence\"", StringComparison.Ordinal) < 0) loaded.CodeFlowChorusIntelligence = d.CodeFlowChorusIntelligence;
+            if (raw.IndexOf("\"CodeFlowStoryFrequency\"", StringComparison.Ordinal) < 0) loaded.CodeFlowStoryFrequency = d.CodeFlowStoryFrequency;
+            if (raw.IndexOf("\"CodeFlowHighContrast\"", StringComparison.Ordinal) < 0) loaded.CodeFlowHighContrast = d.CodeFlowHighContrast;
+            if (raw.IndexOf("\"CodeFlowReducedGlow\"", StringComparison.Ordinal) < 0) loaded.CodeFlowReducedGlow = d.CodeFlowReducedGlow;
+            if (raw.IndexOf("\"CodeFlowDisableFlashing\"", StringComparison.Ordinal) < 0) loaded.CodeFlowDisableFlashing = d.CodeFlowDisableFlashing;
+            if (loaded.CodeFlowCustomStoryPaths == null) loaded.CodeFlowCustomStoryPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (loaded.PerAudioDeviceOffsetsMs == null) loaded.PerAudioDeviceOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (loaded.PerTrackOffsetsMs == null) loaded.PerTrackOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             loaded.SanitizeBounds();
             return loaded;
@@ -847,7 +1295,8 @@ namespace Ahenk.Domain
                 PanoramaBezelPx = PanoramaBezelPx,
                 SurroundBorderMode = SurroundBorderMode,
                 SurroundLightPattern = SurroundLightPattern,
-                StudioRoles = StudioRoles != null ? new Dictionary<string, string>(StudioRoles) : new Dictionary<string, string>()
+                StudioRoles = StudioRoles != null ? new Dictionary<string, string>(StudioRoles) : new Dictionary<string, string>(),
+                DualRoles = DualRoles != null ? new Dictionary<string, string>(DualRoles) : new Dictionary<string, string>()
             };
             SavedDisplayProfiles.Add(prof);
             return prof;
@@ -873,6 +1322,7 @@ namespace Ahenk.Domain
                 SurroundBorderMode = string.IsNullOrEmpty(p.SurroundBorderMode) ? SurroundBorderMode : p.SurroundBorderMode;
                 SurroundLightPattern = string.IsNullOrEmpty(p.SurroundLightPattern) ? SurroundLightPattern : p.SurroundLightPattern;
                 StudioRoles = p.StudioRoles != null ? new Dictionary<string, string>(p.StudioRoles) : new Dictionary<string, string>();
+                DualRoles = p.DualRoles != null ? new Dictionary<string, string>(p.DualRoles) : new Dictionary<string, string>();
                 SanitizeBounds();
                 return true;
             }
@@ -969,7 +1419,7 @@ namespace Ahenk.Domain
             ConstellationTheme = NormalizeConstellationTheme(ConstellationTheme);
             CinematicLayout = NormalizeCinematicLayout(CinematicLayout);
             DesktopLyricsPosition = NormalizeDesktopLyricsPosition(DesktopLyricsPosition);
-            LyricSize = Clamp(LyricSize, 16, 64, 30);
+            LyricSize = NormalizeLyricSize(LyricSize);
             LyricLineSpacing = Clamp(LyricLineSpacing, 0.85, 2.2, 1.25);
             LyricWordSpacing = Clamp(LyricWordSpacing, 0.65, 2.0, 1.0);
             LyricLetterSpacing = Clamp(LyricLetterSpacing, -1.0, 8.0, 0.0);
@@ -999,6 +1449,10 @@ namespace Ahenk.Domain
             if (string.IsNullOrWhiteSpace(BackgroundCustomColor)) BackgroundCustomColor = "#090B10";
             if (string.IsNullOrWhiteSpace(ActiveSceneId)) ActiveSceneId = "golden-constellation";
             if (StudioRoles == null) StudioRoles = new Dictionary<string, string>();
+            if (DualRoles == null) DualRoles = new Dictionary<string, string>();
+            if (GloballyDisabledDisplayIds == null) GloballyDisabledDisplayIds = new List<string>();
+            MigrateRoleMap(StudioRoles);
+            MigrateRoleMap(DualRoles);
             if (SelectedDisplayIds == null) SelectedDisplayIds = new List<string>();
             if (string.IsNullOrWhiteSpace(MultiDisplayMode)) MultiDisplayMode = "Panorama";
             if (string.IsNullOrWhiteSpace(PanoramaLayoutMode)) PanoramaLayoutMode = "Compact";
@@ -1012,10 +1466,31 @@ namespace Ahenk.Domain
             if (string.IsNullOrWhiteSpace(SurroundLightPattern)) SurroundLightPattern = "MovingGradient";
             if (string.IsNullOrWhiteSpace(MiniPlayerLayout)) MiniPlayerLayout = "Compact";
             FullscreenMode = NormalizeFullscreenMode(FullscreenMode);
+            AmbientBackdrop = NormalizeAmbientBackdrop(AmbientBackdrop);
+            if (AmbientIdleMinutes != 1 && AmbientIdleMinutes != 5 && AmbientIdleMinutes != 10 && AmbientIdleMinutes != 15) AmbientIdleMinutes = 0;
             ScreensaverDimPercent = Clamp(ScreensaverDimPercent, 20, 95, 75);
             TrackTransitionStyle = string.IsNullOrWhiteSpace(TrackTransitionStyle) ? "Automatic" : TrackTransitionStyle;
             LightingDirectorMode = NormalizeDirectorMode(LightingDirectorMode);
             ConstellationDensity = NormalizeConstellationDensity(ConstellationDensity);
+            MessengerLayout = NormalizeMessengerLayout(MessengerLayout);
+            DualChoreographyMode = NormalizeDualChoreographyMode(DualChoreographyMode);
+            CodeFlowStoryMode = NormalizeCodeFlowStoryMode(CodeFlowStoryMode);
+            CodeFlowExperience = NormalizeCodeFlowExperience(CodeFlowExperience);
+            CodeFlowLanguage = NormalizeCodeFlowLanguage(CodeFlowLanguage);
+            CodeFlowTheme = NormalizeCodeFlowTheme(CodeFlowTheme);
+            CodeFlowTypingStyle = NormalizeCodeFlowTypingStyle(CodeFlowTypingStyle);
+            CodeFlowCursorStyle = NormalizeCodeFlowCursorStyle(CodeFlowCursorStyle);
+            CodeFlowCursorTheme = NormalizeCodeFlowCursorTheme(CodeFlowCursorTheme);
+            CodeFlowCursorSize = Clamp(CodeFlowCursorSize, 0.7, 1.5, 1.0);
+            CodeFlowCursorGlow = Clamp(CodeFlowCursorGlow, 0, 100, 75);
+            CodeFlowTypingIntensity = Clamp(CodeFlowTypingIntensity, 0, 100, 80);
+            CodeFlowCameraStrength = Clamp(CodeFlowCameraStrength, 0, 100, 70);
+            CodeFlowZoomIntensity = Clamp(CodeFlowZoomIntensity, 0, 100, 65);
+            CodeFlowFocusDepth = Clamp(CodeFlowFocusDepth, 0, 100, 65);
+            CodeFlowEditorWidthPercent = Clamp(CodeFlowEditorWidthPercent, 50, 96, 76);
+            CodeFlowStoryFrequency = NormalizeCodeFlowStoryFrequency(CodeFlowStoryFrequency);
+            if (CodeFlowCustomStoryPaths == null) CodeFlowCustomStoryPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (PerAudioDeviceOffsetsMs == null) PerAudioDeviceOffsetsMs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         }
 
         public LightSettings Clone()

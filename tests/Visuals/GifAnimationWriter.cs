@@ -142,6 +142,8 @@ namespace Ahenk.Tests
                         ushort delay = perFrameCs[Math.Min(frameIdx, perFrameCs.Length - 1)];
                         byte[] gce = new byte[8];
                         Array.Copy(gif, pos, gce, 0, 8);
+                        // Force GIF89a Disposal Method 2 (Restore to Background) so frames never accumulate/ghost
+                        gce[3] = (byte)((gce[3] & ~0x1C) | 0x08);
                         gce[4] = (byte)(delay & 0xFF);
                         gce[5] = (byte)((delay >> 8) & 0xFF);
                         outMs.Write(gce, 0, 8);
@@ -162,7 +164,7 @@ namespace Ahenk.Tests
                     if (!lastWasGce)
                     {
                         ushort delay = perFrameCs[Math.Min(frameIdx, perFrameCs.Length - 1)];
-                        byte[] gce = new byte[] { 0x21, 0xF9, 0x04, 0x00, (byte)(delay & 0xFF), (byte)((delay >> 8) & 0xFF), 0x00, 0x00 };
+                        byte[] gce = new byte[] { 0x21, 0xF9, 0x04, 0x08, (byte)(delay & 0xFF), (byte)((delay >> 8) & 0xFF), 0x00, 0x00 };
                         outMs.Write(gce, 0, 8);
                     }
                     lastWasGce = false;

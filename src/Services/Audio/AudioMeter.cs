@@ -21,6 +21,7 @@ namespace Ahenk.Services.Audio
 
         public uint LastMatchedPid { get; private set; }
         public long LastMatchedProcessStartTicks { get; private set; }
+        public string CurrentEndpointId { get; private set; }
 
         public float Read() { return ReadSource(false); }
 

@@ -89,8 +89,8 @@ namespace Ahenk.UI.Controls
                     Padding = new Thickness(6),
                     CornerRadius = new CornerRadius(10),
                     BorderThickness = new Thickness(1.4),
-                    Background = BrushHex("#15141C"),
-                    BorderBrush = BrushHex("#34323E"),
+                    Background = BrushHex("#131A24"),
+                    BorderBrush = BrushHex("#303846"),
                     Cursor = Cursors.Hand,
                     ToolTip = LyricFrameContext.GetStyleDescription(id) + "\nTıkla: Önizle · Çift tıkla: Sahneye uygula"
                 };
@@ -233,7 +233,7 @@ namespace Ahenk.UI.Controls
                 if (c.Root.Visibility == Visibility.Visible) visible++;
                 System.Windows.Automation.AutomationProperties.SetName(c.FavBtn, LyricFrameContext.GetStyleDisplayName(c.StyleId) + (isFav ? " favorilerden çıkar" : " favorilere ekle"));
                 c.FavBtn.Content = isFav ? "★" : "☆";
-                c.FavBtn.Foreground = BrushHex(isFav ? "#F4C97A" : "#8E8898");
+                c.FavBtn.Foreground = BrushHex(isFav ? "#94E7CE" : "#8E8898");
                 UpdateCardAppearance(c);
             }
             countLabel.Text = (favOnly ? "Favoriler" : "Stil koleksiyonu") + "   ·   " + visible;
@@ -267,6 +267,10 @@ namespace Ahenk.UI.Controls
                 case LyricStyleId.Dialogue: return "Sohbet balonları";
                 case LyricStyleId.Echo: return "Katmanlı yankı";
                 case LyricStyleId.AlbumCanvas: return "Albüm ve sözler";
+                case LyricStyleId.Messenger: return "Mesaj balonları";
+                case LyricStyleId.CodeFlow: return "Kod editörü";
+                case LyricStyleId.KineticType: return "Kelime odağı";
+                case LyricStyleId.Editorial: return "Dergi düzeni";
                 case LyricStyleId.Minimal: return "Sade satırlar";
                 case LyricStyleId.VelvetFlow: return "İpek şerit akışı";
                 case LyricStyleId.PrismFocus: return "Spektral odak";
@@ -281,10 +285,10 @@ namespace Ahenk.UI.Controls
             bool isApp = c.StyleId == appliedStyle;
             if (isPrev && isApp)
             {
-                c.Root.BorderBrush = BrushHex("#E7B18C");
-                c.Root.Background = BrushHex("#241F27");
+                c.Root.BorderBrush = BrushHex("#84E9CF");
+                c.Root.Background = BrushHex("#142F32");
                 c.Badge.Text = "Sahnede · Aktif";
-                c.Badge.Foreground = BrushHex("#F4C97A");
+                c.Badge.Foreground = BrushHex("#94E7CE");
             }
             else if (isPrev)
             {
@@ -295,17 +299,17 @@ namespace Ahenk.UI.Controls
             }
             else if (isApp)
             {
-                c.Root.BorderBrush = BrushHex("#B9845E");
-                c.Root.Background = BrushHex("#1E1A22");
+                c.Root.BorderBrush = BrushHex("#59B4A2");
+                c.Root.Background = BrushHex("#162628");
                 c.Badge.Text = "Sahnede";
-                c.Badge.Foreground = BrushHex("#E7B18C");
+                c.Badge.Foreground = BrushHex("#84E9CF");
             }
             else
             {
-                c.Root.BorderBrush = BrushHex("#34323E");
-                c.Root.Background = BrushHex("#15141C");
+                c.Root.BorderBrush = BrushHex("#303846");
+                c.Root.Background = BrushHex("#131A24");
                 c.Badge.Text = Caption(c.StyleId);
-                c.Badge.Foreground = BrushHex("#ABA8B9");
+                c.Badge.Foreground = BrushHex("#B2BDD1");
             }
         }
 

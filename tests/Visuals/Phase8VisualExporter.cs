@@ -50,7 +50,7 @@ namespace Ahenk.Tests
             ExportFullscreenMode(Path.Combine(outDir, "ambient_screensaver.png"), FullscreenPresentationMode.AmbientScreensaver, "Minimal", "Velvet Night", cover, lines);
 
             // 3. Lyric Renderers (15 grid + 3 new Phase 8 highlights + edge cases)
-            ExportAll15LyricsGrid(Path.Combine(outDir, "lyrics_all15_grid.png"), lines, cover);
+            ExportLyricsGrid(Path.Combine(outDir, "lyrics_grid.png"), lines, cover);
             ExportSingleStyleShowcase(Path.Combine(outDir, "velvet_flow.png"), LyricStyleId.VelvetFlow, "Velvet Flow", lines, cover);
             ExportSingleStyleShowcase(Path.Combine(outDir, "prism_focus.png"), LyricStyleId.PrismFocus, "Prism Focus", lines, cover);
             ExportSingleStyleShowcase(Path.Combine(outDir, "horizon_stories.png"), LyricStyleId.HorizonStories, "Horizon Stories", lines, cover);
@@ -66,12 +66,18 @@ namespace Ahenk.Tests
             ExportPanoramaPatternsPng(Path.Combine(outDir, "multidisplay_panorama_patterns.png"), mixed3);
 
             // 6. 1.0x Animated GIFs (start/mid/end programmatic delta verification)
+            foreach (var style in new[] { LyricStyleId.Messenger, LyricStyleId.KineticType, LyricStyleId.CodeFlow, LyricStyleId.Editorial })
+            {
+                var name = style.ToString() + ".gif";
+                ExportStyleGif1x(name, Path.Combine(outDir, name), style, lines, cover);
+            }
             ExportStyleGif1x("velvet_flow_1x.gif", Path.Combine(outDir, "velvet_flow_1x.gif"), LyricStyleId.VelvetFlow, lines, cover);
             ExportStyleGif1x("constellation_pro_1x.gif", Path.Combine(outDir, "constellation_pro_1x.gif"), LyricStyleId.Constellation, lines, cover);
             ExportLightingGif1x("polar_silk_1x.gif", Path.Combine(outDir, "polar_silk_1x.gif"), "Polar Silk");
             ExportLightingGif1x("supernova_1x.gif", Path.Combine(outDir, "supernova_1x.gif"), "Supernova");
+            ExportLightingGif1x("transition.gif", Path.Combine(outDir, "transition.gif"), "Aurora", true);
 
-            Console.WriteLine("EXPORT_P8_DONE: All 26 Phase 8 visuals + 1.0x GIFs written to " + outDir);
+            Console.WriteLine("EXPORT_P8_DONE: Studio previews + 1.0x GIFs written to " + outDir);
         }
 
         static List<DisplayDescriptor> BuildMixed3Displays()
@@ -105,13 +111,17 @@ namespace Ahenk.Tests
                 MultiDisplayCoordinator.AssignViewportRoles(topo, s);
                 win.RefreshDisplayTopology(topo, true, s);
                 win.UpdatePerformanceTelemetry(displays.Count, "Auto", "Balanced", 144, 2.45, 3.80, 4.40, 6.94, 7.20);
-                var snap = new PlaybackSnapshot { Title = "Kıyıda", Artist = "Ahenk", SourceLabel = "SPOTIFY  /  ÇALIYOR", Position = 4.6, Duration = 24.0, IsPlaying = true, Cover = cover, CanToggle = true, CanSeek = true, CanSkipNext = true, CanSkipPrevious = true };
+                var snap = new PlaybackSnapshot { Key = "preview:kiyida", Title = "Kıyıda", Artist = "Ahenk", SourceLabel = "SPOTIFY  /  ÇALIYOR", Position = 4.6, Duration = 24.0, IsPlaying = true, Cover = cover, CanToggle = true, CanSeek = true, CanSkipNext = true, CanSkipPrevious = true };
                 win.RenderFrame(snap, lines.Count > 1 ? lines[1] : null, 4.6, 0.78, 0);
+                win.SelectNavPageForVisualTest(pageIdx);
+                win.UpdateLayout();
                 win.SyncStylePreview(lines, LyricTimingKind.WordTimed, 4.6, 0.55, false, new AudioFrame { Energy = 0.70, Bass = 0.75, HasSpectrum = true }, s, cover, "Kıyıda", "Ahenk", true, 1);
                 var eng = new LightingEngine();
-                var ls = eng.Update(new AudioFrame { Energy = 0.72, Bass = 0.74, HasSpectrum = true }, s, true, 0.04, 1.8, null);
+                var sampleAudio = new AudioFrame { Energy = 0.72, Bass = 0.74, HasSpectrum = true };
+                for (int step = 0; step < 44; step++) eng.Update(sampleAudio,s,true,.04,step*.04,null);
+                var ls = eng.Update(sampleAudio,s,true,.04,1.8,null);
                 win.ApplyLightState(ls);
-                win.SelectNavPageForVisualTest(pageIdx);
+
                 win.UpdateLayout();
                 var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
                 rtb.Render(win);
@@ -155,10 +165,11 @@ namespace Ahenk.Tests
             }
         }
 
-        static void ExportAll15LyricsGrid(string path, List<Line> lines, BitmapSource cover)
+        static void ExportLyricsGrid(string path, List<Line> lines, BitmapSource cover)
         {
             var all = LyricFrameContext.AllStyleIds;
-            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Rows = 3, Width = 1500, Height = 810, Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)) };
+            int rows = (all.Length + 4) / 5, gridHeight = rows * 270;
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Rows = rows, Width = 1500, Height = gridHeight, Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)) };
             var s = new LightSettings { ShowStageMetadata = false, BackgroundMode = "Obsidian" };
             for (int i = 0; i < all.Length; i++)
             {
@@ -172,8 +183,8 @@ namespace Ahenk.Tests
                 cell.Child = g;
                 grid.Children.Add(cell);
             }
-            grid.Measure(new Size(1500, 810)); grid.Arrange(new Rect(0, 0, 1500, 810)); grid.UpdateLayout();
-            var rtb = new RenderTargetBitmap(1500, 810, 96, 96, PixelFormats.Pbgra32);
+            grid.Measure(new Size(1500, gridHeight)); grid.Arrange(new Rect(0, 0, 1500, gridHeight)); grid.UpdateLayout();
+            var rtb = new RenderTargetBitmap(1500, gridHeight, 96, 96, PixelFormats.Pbgra32);
             rtb.Render(grid);
             SavePng(rtb, path);
         }
@@ -358,7 +369,7 @@ namespace Ahenk.Tests
             var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
             for (int f = 0; f < total; f++)
             {
-                double t = 1.4 + f / fps;
+                double t = 2.75 + f / fps;
                 host.Sync(lines, LyricTimingKind.WordTimed, t, 0.55 + 0.2 * Math.Sin(t * 3.0), false, null, s, cover, "Kıyıda", "Ahenk", true, false, 1);
                 host.InvalidateArrange(); root.UpdateLayout();
                 rtb.Clear(); rtb.Render(root);
@@ -367,13 +378,13 @@ namespace Ahenk.Tests
             WriteAndLogGif(label, path, frames, fps);
         }
 
-        static void ExportLightingGif1x(string label, string path, string mode)
+        static void ExportLightingGif1x(string label, string path, string mode, bool transition = false)
         {
             const int w = 480, h = 260; const double fps = 20.0; const int total = 40;
             var rim = new Rim { Width = w, Height = h }; rim.Shape(6, 50);
             var root = new Grid { Width = w, Height = h, Background = new SolidColorBrush(Color.FromRgb(6, 8, 12)) };
             root.Children.Add(rim);
-            root.Children.Add(new TextBlock { Text = mode, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.WhiteSmoke, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            root.Children.Add(new TextBlock { Text = transition ? "Aurora   →   Twin Comets   →   Silk Current" : mode, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.WhiteSmoke, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
             root.Measure(new Size(w, h)); root.Arrange(new Rect(0, 0, w, h));
             var eng = new LightingEngine();
             var desc = LightingEffectVisuals.GetDescriptor(mode);
@@ -383,6 +394,12 @@ namespace Ahenk.Tests
             for (int f = 0; f < total; f++)
             {
                 double t = f / fps;
+                if (transition && (f == 10 || f == 23))
+                {
+                    s.Mode = f == 10 ? "Twin Comets" : "Silk Current";
+                    s.CustomColor = f == 10 ? "#FF8462" : "#62E7BE";
+                    s.SecondColor = f == 10 ? "#DE57BE" : "#748CF1";
+                }
                 var af = new AudioFrame { HasSpectrum = true, Bass = 0.45 + 0.45 * Math.Abs(Math.Sin(t * 3.2)), Energy = 0.68, Mid = 0.55, Treble = 0.45, BassOnset = (f % 8 == 0) ? 0.90 : 0.20, IsBeatLocked = true, BeatStrength = 0.85, BpmConfidence = 0.90 };
                 rim.ApplyState(eng.Update(af, s, true, 1.0 / fps, t, null));
                 root.UpdateLayout(); rtb.Clear(); rtb.Render(root);

@@ -134,7 +134,12 @@ namespace Ahenk.Services.Audio
             }
             public void OnDefaultDeviceChanged(int flow, int role, string pwstrDefaultDeviceId)
             {
-                if (flow == 0 && !owner.disposed) owner.RequestDeviceReset();
+                if (flow == 0 && !owner.disposed)
+                {
+                    if (!string.IsNullOrWhiteSpace(pwstrDefaultDeviceId))
+                        System.Threading.Volatile.Write(ref owner.activeOutputDeviceId, pwstrDefaultDeviceId);
+                    owner.RequestDeviceReset();
+                }
             }
             public void OnPropertyValueChanged(string pwstrDeviceId, IntPtr key) { }
         }
@@ -182,6 +187,7 @@ namespace Ahenk.Services.Audio
         long captureGeneration = 1;
         long sourceGeneration = 1;
         long deviceGeneration = 1;
+        string activeOutputDeviceId = "default";
         long sequenceCounter;
         long lastCaptureMs;
 
@@ -222,6 +228,7 @@ namespace Ahenk.Services.Audio
         internal long CaptureGeneration { get { return Interlocked.Read(ref captureGeneration); } }
         internal long SourceGeneration { get { return Interlocked.Read(ref sourceGeneration); } }
         internal long DeviceGeneration { get { return Interlocked.Read(ref deviceGeneration); } }
+        internal string ActiveOutputDeviceId { get { return System.Threading.Volatile.Read(ref activeOutputDeviceId) ?? "default"; } }
         internal AudioAnalysisState CurrentAnalysisState { get { return capturePhaseState; } }
         internal int ActiveWorkerCount { get { return Interlocked.CompareExchange(ref activeWorkerCount, 0, 0); } }
         internal bool CaptureThreadAlive { get { return captureThread != null && captureThread.IsAlive; } }

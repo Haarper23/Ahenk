@@ -1,6 +1,10 @@
 param(
+    [switch]$TimingOnly,
+    [switch]$ExportPhase9Visuals,
     [switch]$BenchmarkTriple,
     [switch]$LiveTriple,
+    [switch]$LiveAmbient,
+    [switch]$LiveDual,
     [switch]$ProbeSpotify,
     [switch]$ProfileAlbum,
     [switch]$LiveSpotifyLyrics,
@@ -16,6 +20,53 @@ param(
     [switch]$ExportPhase75Visuals,
     [switch]$ExportPhase751Visuals,
     [switch]$ExportPhase8Visuals,
+    [switch]$ExportPhase96Visuals,
+    [switch]$Phase96Benchmark,
+    [switch]$Phase96MotionTests,
+    [switch]$ExportPhase961Visuals,
+    [switch]$Phase961Benchmark,
+    [switch]$Phase961Only,
+    [switch]$ExportPhase97Visuals,
+    [switch]$Phase97Benchmark,
+    [switch]$Phase97Only,
+    [switch]$CapturePhase976Baseline,
+    [switch]$ExportPhase975Visuals,
+    [switch]$Phase975Benchmark,
+    [switch]$Phase975Only,
+    [switch]$ExportPhase977Hotfix,
+    [switch]$ExportPhase977Visuals,
+    [switch]$Phase977Benchmark,
+    [switch]$Phase977Only,
+    [switch]$ExportPhase98Visuals,
+    [switch]$Phase98Only,
+    [switch]$ExportPhase981Visuals,
+    [switch]$Phase981Only,
+    [switch]$ExportPhase982Visuals,
+    [switch]$Phase982Only,
+    [switch]$ExportPhase983Visuals,
+    [switch]$Phase983Only,
+    [switch]$ExportPhase985Visuals,
+    [switch]$Phase985Only,
+    [switch]$ExportPhase9851Visuals,
+    [switch]$Phase9851Only,
+    [switch]$ExportPhase99Visuals,
+    [switch]$Phase99Only,
+    [switch]$ExportPhase995Visuals,
+    [switch]$Phase995Only,
+    [switch]$ExportPhase996Visuals,
+    [switch]$Phase996Only,
+    [switch]$ExportPhase997Visuals,
+    [switch]$Phase997Only,
+    [switch]$ExportPhase100BetaVisuals,
+    [switch]$Phase100BetaOnly,
+    [switch]$ExportPhase100Beta2Visuals,
+    [switch]$Phase100Beta2Only,
+    [switch]$ExportPhase100Beta2HotfixVisuals,
+    [switch]$Phase100Beta2HotfixOnly,
+    [switch]$ExportPhase100RC1Visuals,
+    [switch]$Phase100RC1Only,
+    [switch]$ExportPhase100RC2Visuals,
+    [switch]$Phase100RC2Only,
     [string]$VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase3"),
     [string]$Phase35VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase3_5"),
     [string]$Phase4VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase4"),
@@ -25,7 +76,29 @@ param(
     [string]$Phase7VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase7"),
     [string]$Phase75VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase75"),
     [string]$Phase751VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase751"),
-    [string]$Phase8VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase8")
+    [string]$Phase8VisualOutDir = (Join-Path $PSScriptRoot "docs\visuals\phase8"),
+    [string]$Phase96VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase96"),
+    [string]$Phase961VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase961"),
+    [string]$Phase97VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase97"),
+    [string]$Phase976BaselineOutDir = (Join-Path $PSScriptRoot "outputs\phase977\_baseline976"),
+    [string]$Phase975VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase975"),
+    [string]$Phase977HotfixOutDir = (Join-Path $PSScriptRoot "outputs\phase977_hotfix"),
+    [string]$Phase977VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase977"),
+    [string]$Phase98VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase98"),
+    [string]$Phase981VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase981"),
+    [string]$Phase982VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase982"),
+    [string]$Phase983VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase983"),
+    [string]$Phase9851VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase9851"),
+    [string]$Phase99VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase99"),
+    [string]$Phase995VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase995"),
+    [string]$Phase996VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase996"),
+    [string]$Phase997VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase997"),
+    [string]$Phase100BetaVisualOutDir = (Join-Path $PSScriptRoot "outputs\phase100beta"),
+    [string]$Phase100Beta2VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase100beta2"),
+    [string]$Phase100Beta2HotfixVisualOutDir = (Join-Path $PSScriptRoot "outputs\phase100beta2hotfix"),
+    [string]$Phase100RC1VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase100rc1"),
+    [string]$Phase100RC2VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase100rc2"),
+    [string]$Phase985VisualOutDir = (Join-Path $PSScriptRoot "outputs\phase985")
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +130,13 @@ try {
     if ($compileExit -ne 0) {
         $exitCode = $compileExit
     } else {
-        if ($ProfileAlbum) {
+        if ($ExportPhase9Visuals) {
+            & $outExe "--phase9" (Join-Path $PSScriptRoot "outputs\phase9")
+            $exitCode = $LASTEXITCODE
+        } elseif ($TimingOnly) {
+            & $outExe "--timing-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ProfileAlbum) {
             & $outExe "--profile-album"
             $exitCode = $LASTEXITCODE
         } elseif ($LiveCurrent) {
@@ -71,6 +150,12 @@ try {
             $exitCode = $LASTEXITCODE
         } elseif ($ProbeSpotify) {
             & $outExe "--probe-spotify"
+            $exitCode = $LASTEXITCODE
+        } elseif ($LiveDual) {
+            & $outExe "--live-dual"
+            $exitCode = $LASTEXITCODE
+        } elseif ($LiveAmbient) {
+            & $outExe "--live-ambient"
             $exitCode = $LASTEXITCODE
         } elseif ($LiveTriple) {
             & $outExe "--live-triple"
@@ -104,6 +189,147 @@ try {
             $exitCode = $LASTEXITCODE
         } elseif ($ExportPhase35Visuals) {
             & $outExe "--export-phase35-visuals" $VisualOutDir $Phase35VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase96Visuals) {
+            & $outExe "--export-phase96-visuals" $Phase96VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase961Visuals) {
+            & $outExe "--export-phase961-visuals" $Phase961VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase961Benchmark) {
+            & $outExe "--phase961-benchmark"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase961Only) {
+            & $outExe "--phase961-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase97Visuals) {
+            & $outExe "--export-phase97-visuals" $Phase97VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase97Benchmark) {
+            & $outExe "--phase97-benchmark"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase97Only) {
+            & $outExe "--phase97-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($CapturePhase976Baseline) {
+            & $outExe "--capture-phase976-baseline" $Phase976BaselineOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase975Visuals) {
+            & $outExe "--export-phase975-visuals" $Phase975VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase975Benchmark) {
+            & $outExe "--phase975-benchmark"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase975Only) {
+            & $outExe "--phase975-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase977Hotfix) {
+            & $outExe "--export-phase977-hotfix" $Phase977HotfixOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase977Visuals) {
+            & $outExe "--export-phase977-visuals" $Phase977VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase977Benchmark) {
+            & $outExe "--phase977-benchmark"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase977Only) {
+            & $outExe "--phase977-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase98Visuals) {
+            & $outExe "--export-phase98-visuals" $Phase98VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase98Only) {
+            & $outExe "--phase98-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase981Visuals) {
+            & $outExe "--export-phase981-visuals" $Phase981VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase981Only) {
+            & $outExe "--phase981-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase982Visuals) {
+            & $outExe "--export-phase982-visuals" $Phase982VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase982Only) {
+            & $outExe "--phase982-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase983Visuals) {
+            & $outExe "--export-phase983-visuals" $Phase983VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase983Only) {
+            & $outExe "--phase983-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase985Visuals) {
+            & $outExe "--export-phase985-visuals" $Phase985VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase985Only) {
+            & $outExe "--phase985-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase9851Visuals) {
+            & $outExe "--export-phase9851-visuals" $Phase9851VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase9851Only) {
+            & $outExe "--phase9851-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase99Visuals) {
+            & $outExe "--export-phase99-visuals" $Phase99VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase99Only) {
+            & $outExe "--phase99-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase995Visuals) {
+            & $outExe "--export-phase995-visuals" $Phase995VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase995Only) {
+            & $outExe "--phase995-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase996Visuals) {
+            & $outExe "--export-phase996-visuals" $Phase996VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase996Only) {
+            & $outExe "--phase996-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase997Visuals) {
+            & $outExe "--export-phase997-visuals" $Phase997VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase997Only) {
+            & $outExe "--phase997-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase100BetaVisuals) {
+            & $outExe "--export-phase100beta-visuals" $Phase100BetaVisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase100BetaOnly) {
+            & $outExe "--phase100beta-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase100Beta2Visuals) {
+            & $outExe "--export-phase100beta2-visuals" $Phase100Beta2VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase100Beta2Only) {
+            & $outExe "--phase100beta2-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase100Beta2HotfixVisuals) {
+            & $outExe "--export-phase100beta2hotfix-visuals" $Phase100Beta2HotfixVisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase100Beta2HotfixOnly) {
+            & $outExe "--phase100beta2hotfix-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase100RC1Visuals) {
+            & $outExe "--export-phase100rc1-visuals" $Phase100RC1VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase100RC1Only) {
+            & $outExe "--phase100rc1-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase100RC2Visuals) {
+            & $outExe "--export-phase100rc2-visuals" $Phase100RC2VisualOutDir
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase100RC2Only) {
+            & $outExe "--phase100rc2-only"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase96Benchmark) {
+            & $outExe "--phase96-benchmark"
+            $exitCode = $LASTEXITCODE
+        } elseif ($Phase96MotionTests) {
+            & $outExe "--phase96-motion"
             $exitCode = $LASTEXITCODE
         } elseif ($ExportVisuals) {
             & $outExe "--export-visuals" $VisualOutDir

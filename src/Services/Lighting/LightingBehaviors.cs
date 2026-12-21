@@ -207,12 +207,14 @@ namespace Ahenk.Services.Lighting
             Color colAccent = ctx.ColorCount >= 2 ? ctx.Palette[1] : LightingBehaviorUtil.SamplePalette(ctx, 0.5);
             Color colTreble = ctx.ColorCount >= 3 ? ctx.Palette[2] : ColorScience.LerpOklab(colBass, colAccent, 0.5);
 
+            double presence = Math.Min(1.0, Math.Max(ctx.Energy, Math.Max(bassEnv, midEnv)) / 0.10);
+
             field.Centers[0] = new LightCenter
             {
                 Active = true,
                 Position = posBassL,
                 SpatialWidth = 0.085 * waveW * (1.0 + 0.35 * bassEnv),
-                LocalIntensity = Math.Min(1.65, 0.18 + 0.95 * bassEnv * ampScale + 0.30 * ctx.BeatAccent),
+                LocalIntensity = Math.Min(1.65, 0.08 + 0.28 * presence + 0.85 * bassEnv * ampScale + 0.28 * ctx.BeatAccent),
                 LocalThickness = 0.85 + 0.95 * bassEnv,
                 GlowRadius = 0.85 + 0.80 * bassEnv,
                 ColorWeight = 1.2,
@@ -223,7 +225,7 @@ namespace Ahenk.Services.Lighting
                 Active = true,
                 Position = posBassR,
                 SpatialWidth = 0.085 * waveW * (1.0 + 0.35 * bassEnv),
-                LocalIntensity = Math.Min(1.65, 0.18 + 0.95 * bassEnv * ampScale + 0.30 * ctx.BeatAccent),
+                LocalIntensity = Math.Min(1.65, 0.08 + 0.28 * presence + 0.85 * bassEnv * ampScale + 0.28 * ctx.BeatAccent),
                 LocalThickness = 0.85 + 0.95 * bassEnv,
                 GlowRadius = 0.85 + 0.80 * bassEnv,
                 ColorWeight = 1.2,
@@ -237,7 +239,7 @@ namespace Ahenk.Services.Lighting
                 Active = true,
                 Position = posMid,
                 SpatialWidth = 0.13 * waveW,
-                LocalIntensity = Math.Min(1.65, 0.12 + 0.78 * midEnv * ampScale),
+                LocalIntensity = Math.Min(1.65, 0.06 + 0.20 * presence + 0.72 * midEnv * ampScale),
                 LocalThickness = 0.78 + 0.45 * midEnv,
                 GlowRadius = 0.80 + 0.55 * midEnv,
                 ColorWeight = 1.0,
@@ -251,7 +253,7 @@ namespace Ahenk.Services.Lighting
                 Active = true,
                 Position = posHigh,
                 SpatialWidth = 0.055 * waveW,
-                LocalIntensity = Math.Min(1.65, 0.08 + 0.82 * trebleEnv * ampScale),
+                LocalIntensity = Math.Min(1.65, 0.04 + 0.16 * presence + 0.78 * trebleEnv * ampScale),
                 LocalThickness = 0.65 + 0.40 * trebleEnv,
                 GlowRadius = 0.70 + 0.45 * trebleEnv,
                 ColorWeight = 1.35,
@@ -259,11 +261,11 @@ namespace Ahenk.Services.Lighting
             };
 
             spatial.CoreWeight = 1.0;
-            double quietFloor = 0.07 + 0.06 * ctx.Energy;
+            double quietFloor = 0.03 + 0.08 * presence + 0.08 * ctx.Energy;
             field.EvaluateToProfile(spatial, quietFloor, 1.55, colBass, ctx.GlowScale, ctx.Softness, phaseT);
 
-            targetLevel = LightingBehaviorUtil.Sanitize01(0.18 + 0.36 * bassEnv + 0.24 * midEnv + 0.26 * ctx.BassOnset + 0.22 * ctx.BeatAccent);
-            targetGlow = LightingBehaviorUtil.Sanitize01(0.45 + 0.38 * bassEnv + 0.20 * trebleEnv);
+            targetLevel = LightingBehaviorUtil.Sanitize01(0.08 + 0.26 * presence + 0.34 * bassEnv + 0.22 * midEnv + 0.20 * ctx.BassOnset + 0.18 * ctx.BeatAccent);
+            targetGlow = LightingBehaviorUtil.Sanitize01(0.28 + 0.22 * presence + 0.34 * bassEnv + 0.18 * trebleEnv);
             phaseRate = (ctx.ReducedMotion ? 0.10 : 0.28 + 0.90 * ctx.Energy) * speed * motion;
         }
     }
@@ -406,7 +408,7 @@ namespace Ahenk.Services.Lighting
             cooldown = Math.Max(0, cooldown - dt);
 
             double triggerAmp = Math.Max(ctx.BassOnset, ctx.BeatAccent);
-            if (cooldown <= 0 && triggerAmp > 0.46 && ctx.MotionScale > 0.001)
+            if (cooldown <= 0 && (triggerAmp > 0.24 || (ctx.Bass > 0.32 && ctx.BassOnset > 0.14)) && ctx.MotionScale > 0.001)
             {
                 int slot = 0;
                 double maxTravel = -1;
@@ -417,7 +419,8 @@ namespace Ahenk.Services.Lighting
                 }
                 pulses[slot].Active = true;
                 pulses[slot].Travel = 0.0;
-                pulses[slot].Strength = LightingBehaviorUtil.Clamp(triggerAmp * (0.65 + 0.50 * ctx.MotionScale), 0.45, 1.35);
+                double launchAmp = Math.Max(triggerAmp, ctx.Bass * 0.72);
+                pulses[slot].Strength = LightingBehaviorUtil.Clamp(launchAmp * (0.65 + 0.50 * ctx.MotionScale), 0.45, 1.35);
                 cooldown = 0.17;
             }
 
@@ -445,11 +448,13 @@ namespace Ahenk.Services.Lighting
                 pulses[0].Active = true;
                 pulses[0].Travel = 0.0;
                 pulses[0].Strength = Math.Max(0.25, triggerAmp * 0.85);
+                anyPulseActive = true;
             }
 
             string origin = ctx.Settings != null ? LightSettings.NormalizeBassOrigin(ctx.Settings.BassOrigin) : "BottomCenter";
             double sigma = 0.036 * ctx.WaveWidthScale;
-            double quietBase = 0.02 + 0.035 * ctx.Bass;
+            double presence = Math.Min(1.0, Math.Max(ctx.Energy, Math.Max(ctx.Bass, triggerAmp)) / 0.10);
+            double quietBase = 0.02 + 0.05 * presence + 0.09 * ctx.Bass;
 
             field.Clear();
             int cIdx = 0;
@@ -541,12 +546,29 @@ namespace Ahenk.Services.Lighting
                 }
             }
 
+            if (!anyPulseActive && origin != "FullPerimeter")
+            {
+                field.Centers[cIdx++] = new LightCenter
+                {
+                    Active = true,
+                    Position = origin == "BottomCorners" ? 0.50 : (origin == "OppositeEdges" ? 0.156 : 0.656),
+                    SpatialWidth = sigma * 1.45,
+                    LocalIntensity = 0.06 + 0.28 * presence + 0.65 * ctx.Bass,
+                    LocalThickness = 0.80 + 0.55 * ctx.Bass,
+                    GlowRadius = 0.90 + 0.55 * ctx.Bass,
+                    ColorWeight = 1.1,
+                    Color = ctx.Palette[0],
+                    Direction = 1,
+                    ProfileShape = 1
+                };
+            }
+
             spatial.CoreWeight = 1.12;
             double floorVal = Math.Min(0.95, quietBase + globalBurst * 0.72);
             field.EvaluateToProfile(spatial, floorVal, 1.70, ctx.Palette[0], ctx.GlowScale * 1.10, Math.Max(0.42, ctx.Softness * 0.85), triggerAmp);
 
-            targetLevel = LightingBehaviorUtil.Sanitize01(0.14 + 0.44 * ctx.Bass + 0.50 * triggerAmp);
-            targetGlow = LightingBehaviorUtil.Sanitize01(0.45 + 0.55 * Math.Max(ctx.Bass, triggerAmp));
+            targetLevel = LightingBehaviorUtil.Sanitize01(0.08 + 0.22 * presence + 0.42 * ctx.Bass + 0.36 * triggerAmp);
+            targetGlow = LightingBehaviorUtil.Sanitize01(0.28 + 0.20 * presence + 0.52 * Math.Max(ctx.Bass, triggerAmp));
             phaseRate = (ctx.ReducedMotion ? 0.05 : 0.24 + 0.65 * ctx.BassOnset) * speed * ctx.MotionScale;
         }
     }
@@ -665,16 +687,22 @@ namespace Ahenk.Services.Lighting
             if (!hasFft || audio == null)
             {
                 double e = audio != null ? SpatialLightProfile.Sanitize01(ctx.Energy) : 0;
-                spatial.ResetUniform(e, ctx.Palette[0]);
+                double presence = Math.Min(1.0, e / 0.10);
+                double floorE = Math.Max(0.04 + 0.22 * presence, e);
+                spatial.ResetUniform(floorE, ctx.Palette[0]);
                 for (int i = 0; i < spatial.ActivePointCount; i++)
                 {
                     double t = i / (double)spatial.ActivePointCount;
+                    double wave = 0.78 + 0.22 * Math.Sin(t * Math.PI * 4.0 + ctx.Phase);
+                    spatial.Points[i].Energy = SpatialLightProfile.Sanitize01(floorE * wave);
+                    spatial.Points[i].Intensity = spatial.Points[i].Energy;
                     spatial.Points[i].Color = LightingBehaviorUtil.SamplePalette(ctx, t);
                     spatial.Points[i].GlowIntensity = ctx.GlowScale;
                     spatial.Points[i].Softness = ctx.Softness;
                 }
-                targetLevel = 0.22 + 0.50 * e;
-                targetGlow = 0.45 + 0.35 * e;
+                spatial.SyncEdgeSummaries();
+                targetLevel = 0.08 + 0.26 * presence + 0.50 * e;
+                targetGlow = 0.30 + 0.22 * presence + 0.35 * e;
                 phaseRate = (reduced ? 0.08 : 0.25 + 0.40 * e) * ctx.MotionScale;
                 return;
             }

@@ -58,6 +58,26 @@ namespace Ahenk.UI.Windows
             desktopHost.ResetAudioEnvelope();
         }
 
+        bool studioSelfAvoidance;
+
+        public bool IsStudioSelfAvoidanceActive { get { return studioSelfAvoidance; } }
+
+        void UpdateLyricsVisibility()
+        {
+            lyricsCanvas.Visibility = (studioSelfAvoidance && !editMode) ? Visibility.Hidden : Visibility.Visible;
+        }
+
+        public void SetStudioSelfAvoidance(bool suppress)
+        {
+            studioSelfAvoidance = suppress;
+            UpdateLyricsVisibility();
+        }
+
+        public void SetCustomStory(Ahenk.UI.LyricsEngine.LyricStoryDocument doc)
+        {
+            desktopHost.SetCustomStory(doc);
+        }
+
         public OverlayWindow()
         {
             legacyKaraoke = new KaraokeRenderer(legacyCaption);
@@ -171,6 +191,7 @@ namespace Ahenk.UI.Windows
                 if (IsMouseCaptured) ReleaseMouseCapture();
             }
             LayoutLyricsBox();
+            UpdateLyricsVisibility();
         }
 
         void OnLyricsBoxMouseDown(object sender, MouseButtonEventArgs e)

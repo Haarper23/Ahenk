@@ -35,6 +35,9 @@ namespace Ahenk.UI.LyricsEngine
         ImageSource currentCover;
         string currentCoverKey = "";
         double transitionStartSec;
+        bool hasRendered;
+        string transitionStyle;
+        double transitionSeconds;
         CoverTransitionState transitionState = CoverTransitionState.Empty;
 
         internal Func<double> ClockSecondsProvider { get; set; }
@@ -192,7 +195,7 @@ namespace Ahenk.UI.LyricsEngine
             else if (!ReferenceEquals(ctx.CoverArt, currentCover))
             {
                 string nextKey = ComputeCoverFingerprint(ctx.CoverArt);
-                if (currentCover == null)
+                if (currentCover == null && !hasRendered)
                 {
                     currentCover = ctx.CoverArt;
                     currentCoverKey = nextKey;
@@ -216,11 +219,16 @@ namespace Ahenk.UI.LyricsEngine
                     prevCover = currentCover;
                     currentCover = ctx.CoverArt;
                     currentCoverKey = nextKey;
+                    transitionStyle = Ahenk.App.TrackTransitionController.ResolveEffectiveStyle(ctx.TrackTransitionStyle, false);
+                    transitionSeconds = Ahenk.App.TrackTransitionController.ResolveDurationMs(transitionStyle, false) / 1000.0;
                     transitionStartSec = NowSec();
                     transitionState = CoverTransitionState.Transitioning;
                 }
             }
 
+            // WPF may paint the empty control before the first track is bound.
+            // Only a real track or artwork establishes a previous visual state.
+            hasRendered |= currentCover != null || !string.IsNullOrWhiteSpace(ctx.TrackTitle);
             double fadeAlpha = 1.0;
             if (transitionState == CoverTransitionState.Transitioning)
             {
@@ -232,7 +240,7 @@ namespace Ahenk.UI.LyricsEngine
                 }
                 else
                 {
-                    double rawProgress = (NowSec() - transitionStartSec) / 0.50;
+                    double rawProgress = (NowSec() - transitionStartSec) / transitionSeconds;
                     if (rawProgress >= 1.0)
                     {
                         prevCover = null;
@@ -296,11 +304,32 @@ namespace Ahenk.UI.LyricsEngine
                 var clip = new RectangleGeometry(coverBox, 9, 9);
                 clip.Freeze();
                 dc.PushClip(clip);
-                if (prevCover != null && transitionState == CoverTransitionState.Transitioning && fadeAlpha < 0.999)
+                if (transitionState == CoverTransitionState.Transitioning && fadeAlpha < 0.999)
                 {
-                    dc.DrawImage(prevCover, coverBox);
-                    dc.PushOpacity(fadeAlpha);
+                    bool depth = transitionStyle == "DepthShift";
+                    bool velvet = transitionStyle == "VelvetFade";
+                    double midX = coverBox.X + coverBox.Width * .5;
+                    double midY = coverBox.Y + coverBox.Height * .5;
+                    if (prevCover != null)
+                    {
+                        double retreat = 1 - fadeAlpha * (depth ? .14 : .03);
+                        if (depth || velvet) dc.PushTransform(new ScaleTransform(retreat, retreat, midX, midY));
+                        dc.PushOpacity(velvet ? Math.Max(0, 1 - fadeAlpha * 1.3) : 1 - fadeAlpha);
+                        dc.DrawImage(prevCover, ComputeAspectFitRect(prevCover, coverBox));
+                        dc.Pop();
+                        if (depth || velvet) dc.Pop();
+                    }
+                    if (transitionStyle == "LightSweep")
+                    {
+                        double edge = fadeAlpha * 1.7 - .5;
+                        dc.PushOpacityMask(new LinearGradientBrush(Colors.White, Colors.Transparent,
+                            new Point(edge, 0), new Point(edge + .23, .045)));
+                    }
+                    else dc.PushOpacity(velvet ? Math.Max(0, (fadeAlpha - .18) / .82) : fadeAlpha);
+                    double scale = 1 - (1 - fadeAlpha) * (depth ? .19 : .035);
+                    if (depth || velvet) dc.PushTransform(new ScaleTransform(scale, scale, midX, midY));
                     dc.DrawImage(currentCover, coverBox);
+                    if (depth || velvet) dc.Pop();
                     dc.Pop();
                 }
                 else

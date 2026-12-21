@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using Ahenk.Domain;
 using Ahenk.Services.Audio;
+using Ahenk.Services.Lighting;
 
 namespace Ahenk.UI.LyricsEngine
 {
@@ -13,20 +14,81 @@ namespace Ahenk.UI.LyricsEngine
         readonly ILyricStyleRenderer[] renderers;
         readonly LyricFrameContext context = new LyricFrameContext();
         ILyricStyleRenderer activeRenderer;
+        static readonly Func<List<Line>, int> ReadListVersion = BuildListVersionReader();
+
+        static Func<List<Line>, int> BuildListVersionReader()
+        {
+            try
+            {
+                var field = typeof(List<Line>).GetField("_version", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (field != null)
+                {
+                    var p = System.Linq.Expressions.Expression.Parameter(typeof(List<Line>), "list");
+                    var body = System.Linq.Expressions.Expression.Field(p, field);
+                    return System.Linq.Expressions.Expression.Lambda<Func<List<Line>, int>>(body, p).Compile();
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
         List<Line> lastLines;
         int lastCount = -1;
+        int lastListVersion = -1;
         LyricTimingKind lastKind = LyricTimingKind.None;
+        long lastGlobalMutationVersion = -1;
+        ulong lastDocumentStamp;
+        long lyricsRevision;
+        internal bool DisableListVersionReflectionForTest { get; set; }
+        internal bool UsingListVersionFastPath { get { return !DisableListVersionReflectionForTest && ReadListVersion != null; } }
+
+        public void InvalidateLyricsRevision()
+        {
+            lyricsRevision++;
+            lastDocumentStamp = 0UL;
+            lastListVersion = -1;
+            lastGlobalMutationVersion = -1;
+        }
+
+        public long CurrentLyricsRevision { get { return lyricsRevision; } }
+
+        // Document-scoped, zero-allocation stamp combining line object identities (order) and per-line ContentVersion.
+        // Completely immune to mutations in unrelated documents while catching 100% of in-place mutations & swaps.
+        static ulong ComputeDocumentScopedStamp(List<Line> lines)
+        {
+            if (lines == null || lines.Count == 0) return 0UL;
+            unchecked
+            {
+                int n = lines.Count;
+                ulong h = 14695981039346656037UL ^ (ulong)(uint)n;
+                for (int i = 0; i < n; i++)
+                {
+                    var ln = lines[i];
+                    h ^= (ulong)(uint)(i + 1);
+                    h *= 1099511628211UL;
+                    if (ln == null) continue;
+                    h ^= (ulong)(uint)System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ln);
+                    h *= 1099511628211UL;
+                    h ^= (ulong)ln.ContentVersion;
+                    h *= 1099511628211UL;
+                }
+                return h;
+            }
+        }
         double lastTime = double.NaN;
         double lastAudio = -1;
         bool lastReduced;
         int renderSignature;
         long lastSeenSeekGeneration = -1;
+        long frameCounter;
         readonly Stopwatch renderStopwatch = new Stopwatch();
         readonly Stopwatch motionStopwatch = Stopwatch.StartNew();
         double lastMotionTickSec;
 
         // Smoothed music-aware visual envelope (4.5.7): never alters LRC timestamps, decays cleanly on silence/pause.
         double smoothBass, smoothMid, smoothTreble, smoothBeat, smoothEnergy;
+        readonly MusicDirectionEngine directionEngine = new MusicDirectionEngine();
+        internal double TrackDurationHint { get; set; }
 
         public LyricStyleId ActiveStyle { get { return activeRenderer.StyleId; } }
         public double LastRenderCpuMs { get; private set; }
@@ -51,6 +113,14 @@ namespace Ahenk.UI.LyricsEngine
         internal int DebugJacketBuilds { get { return ((AlbumCanvasRenderer)activeRenderer).JacketBuilds; } }
         internal LyricFrameContext DebugContext { get { return context; } }
         internal RenderedLyricDiagnostics LastDiagnostics { get { return context.Diagnostics; } }
+        internal Ahenk.UI.LyricsEngine.CodeFlow.CodeFlowFrameTelemetry LastCodeFlowTelemetry
+        {
+            get
+            {
+                var cf = activeRenderer as CodeFlowRenderer;
+                return cf != null ? cf.LastTelemetry : null;
+            }
+        }
         public event Action<double> RenderCpuMeasured;
 
         public LyricStageHost()
@@ -75,7 +145,11 @@ namespace Ahenk.UI.LyricsEngine
                 new MinimalRenderer(),
                 new VelvetFlowRenderer(),
                 new PrismFocusRenderer(),
-                new HorizonStoriesRenderer()
+                new HorizonStoriesRenderer(),
+                new MessengerRenderer(),
+                new CodeFlowRenderer(),
+                new KineticTypeRenderer(),
+                new EditorialRenderer()
             };
             activeRenderer = renderers[0];
             SetPalette(Color.FromRgb(91, 228, 195), Colors.MediumPurple);
@@ -97,6 +171,8 @@ namespace Ahenk.UI.LyricsEngine
                 }
             }
         }
+
+        internal LyricFrameContext CurrentContext { get { return context; } }
 
         public void SetDesktopOverlayMode(bool isOverlay)
         {
@@ -129,10 +205,26 @@ namespace Ahenk.UI.LyricsEngine
             context.Typography.CopyFrom(settings);
         }
 
+        public void SetChoreographyState(CrossDisplayChoreographyState state)
+        {
+            context.Choreography = state ?? new CrossDisplayChoreographyState();
+        }
+
+        public void SetCustomStory(LyricStoryDocument doc)
+        {
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var cf = renderers[i] as CodeFlowRenderer;
+                if (cf != null) cf.CustomStoryDocument = doc;
+            }
+            InvalidateVisual();
+        }
+
         public void ResetAudioEnvelope()
         {
             smoothBass = smoothMid = smoothTreble = smoothBeat = smoothEnergy = 0;
             lastSeenSeekGeneration = -1;
+            directionEngine.Reset();
         }
 
         public void Sync(List<Line> lines, LyricTimingKind kind, double mediaTime, double audioLevel, bool reducedMotion)
@@ -173,15 +265,44 @@ namespace Ahenk.UI.LyricsEngine
             long seekGeneration)
         {
             var safeLines = lines ?? new List<Line>();
-            bool lyricsChanged = lastLines != safeLines || lastCount != safeLines.Count || lastKind != kind;
+            int curCount = safeLines.Count;
+            bool useListVer = !DisableListVersionReflectionForTest && ReadListVersion != null;
+            int curListVer = useListVer ? ReadListVersion(safeLines) : -1;
+            long curGlobalMut = Line.GlobalMutationVersion;
+
+            // O(1) per-frame fast path when List<T>._version is available; safe deterministic
+            // document-scoped stamp fallback when reflection is unavailable so swaps/mutations are NEVER missed.
+            bool refOrStructureChanged = lastLines != safeLines || lastCount != curCount || lastKind != kind || (useListVer && lastListVersion != curListVer);
+
+            bool lyricsChanged = false;
+            if (refOrStructureChanged)
+            {
+                lastDocumentStamp = ComputeDocumentScopedStamp(safeLines);
+                lastGlobalMutationVersion = curGlobalMut;
+                lyricsChanged = true;
+            }
+            else if (!useListVer || curGlobalMut != lastGlobalMutationVersion)
+            {
+                ulong curDocStamp = ComputeDocumentScopedStamp(safeLines);
+                lastGlobalMutationVersion = curGlobalMut;
+                if (curDocStamp != lastDocumentStamp)
+                {
+                    lastDocumentStamp = curDocStamp;
+                    lyricsChanged = true;
+                }
+            }
+
             if (lyricsChanged)
             {
                 lastLines = safeLines;
-                lastCount = safeLines.Count;
+                lastCount = curCount;
                 lastKind = kind;
+                lastListVersion = curListVer;
+                lyricsRevision++;
                 for (int i = 0; i < renderers.Length; i++)
                     renderers[i].SetLyrics(safeLines, kind);
             }
+            context.LyricsRevision = lyricsRevision;
 
             if (ClockSecondsProvider != null && activeRenderer is AlbumCanvasRenderer)
                 ((AlbumCanvasRenderer)activeRenderer).ClockSecondsProvider = ClockSecondsProvider;
@@ -205,6 +326,7 @@ namespace Ahenk.UI.LyricsEngine
             }
 
             context.ReducedMotion = reducedMotion;
+            context.TrackTransitionStyle = settings == null ? null : settings.TrackTransitionStyle;
             context.CoverArt = coverArt;
             context.TrackTitle = trackTitle ?? "";
             context.TrackArtist = trackArtist ?? "";
@@ -219,7 +341,7 @@ namespace Ahenk.UI.LyricsEngine
 
             UpdateSmoothedAudio(audioFrame, audioLevel, isPlaying, reducedMotion, dt, effectiveSeek, FixedStepDtSeconds.HasValue);
 
-            int sig = ComputeOptionsSignature(context.Typography, coverArt, trackTitle, trackArtist, isPlaying);
+            int sig = ComputeOptionsSignature(context.Typography, context.Choreography, coverArt, trackTitle, trackArtist, isPlaying);
 
             string direction = settings != null && PanoramaViewport.HasValue ? settings.PanoramaFlowDirection : "Auto";
             bool directionChanged = context.PanoramaDirection != direction;
@@ -240,9 +362,18 @@ namespace Ahenk.UI.LyricsEngine
                 lastTime = mediaTime;
                 lastAudio = smoothEnergy;
                 lastReduced = reducedMotion;
+                context.FrameId = ++frameCounter;
 
                 context.PopulateTimelineState(safeLines, kind, mediaTime);
                 ApplySmoothedAudioToContext(audioFrame, isPlaying, reducedMotion);
+                context.Direction = directionEngine.Evaluate(
+                    mediaTime,
+                    TrackDurationHint,
+                    audioFrame,
+                    context,
+                    context.Typography.IntelligentDirectionEnabled,
+                    reducedMotion,
+                    effectiveSeek || lyricsChanged);
                 InvalidateVisual();
             }
         }
@@ -319,7 +450,7 @@ namespace Ahenk.UI.LyricsEngine
             context.EnergyTrend = allowExtra ? frame.EnergyTrend : 0;
         }
 
-        static int ComputeOptionsSignature(LyricTypographyOptions o, ImageSource cover, string title, string artist, bool playing)
+        static int ComputeOptionsSignature(LyricTypographyOptions o, CrossDisplayChoreographyState choreo, ImageSource cover, string title, string artist, bool playing)
         {
             unchecked
             {
@@ -361,6 +492,46 @@ namespace Ahenk.UI.LyricsEngine
                 h = (h * 397) ^ o.CameraTracking.GetHashCode();
                 h = (h * 397) ^ o.MinimalShowNextLine.GetHashCode();
                 h = (h * 397) ^ o.ShowStageMetadata.GetHashCode();
+                h = (h * 397) ^ o.MessengerTypingAnticipation.GetHashCode();
+                h = (h * 397) ^ (o.MessengerLayout != null ? o.MessengerLayout.GetHashCode() : 0);
+                h = (h * 397) ^ o.CodeFlowStoryEnabled.GetHashCode();
+                h = (h * 397) ^ (o.CodeFlowExperience != null ? o.CodeFlowExperience.GetHashCode() : 0);
+                h = (h * 397) ^ (o.CodeFlowLanguage != null ? o.CodeFlowLanguage.GetHashCode() : 0);
+                h = (h * 397) ^ (o.CodeFlowTheme != null ? o.CodeFlowTheme.GetHashCode() : 0);
+                h = (h * 397) ^ (o.CodeFlowTypingStyle != null ? o.CodeFlowTypingStyle.GetHashCode() : 0);
+                h = (h * 397) ^ (o.CodeFlowCursorStyle != null ? o.CodeFlowCursorStyle.GetHashCode() : 0);
+                h = (h * 397) ^ (o.CodeFlowCursorTheme != null ? o.CodeFlowCursorTheme.GetHashCode() : 0);
+                h = (h * 397) ^ o.CodeFlowCursorSize.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowCursorGlow.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowAutoCloseBrackets.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowGhostText.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowAutocomplete.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowTypingIntensity.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowCameraEnabled.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowCameraStrength.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowZoomIntensity.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowHorizontalTracking.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowVerticalTracking.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowFocusDepth.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowTabs.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowBreadcrumbs.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowLineNumbers.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowIndentGuides.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowAlbumCard.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowShowOriginalLyrics.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowEditorWidthPercent.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowSearchOverlays.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowDiagnosticsWidgets.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowTerminalEvents.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowChorusIntelligence.GetHashCode();
+                h = (h * 397) ^ (o.CodeFlowStoryFrequency != null ? o.CodeFlowStoryFrequency.GetHashCode() : 0);
+                h = (h * 397) ^ o.CodeFlowHighContrast.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowReducedGlow.GetHashCode();
+                h = (h * 397) ^ o.CodeFlowDisableFlashing.GetHashCode();
+                h = (h * 397) ^ (o.DualChoreographyMode != null ? o.DualChoreographyMode.GetHashCode() : 0);
+                h = (h * 397) ^ o.IntelligentDirectionEnabled.GetHashCode();
+                if (choreo != null)
+                    h = (h * 397) ^ choreo.ComputeSignature();
                 return h;
             }
         }

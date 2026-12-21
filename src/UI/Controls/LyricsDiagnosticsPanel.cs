@@ -24,7 +24,17 @@ namespace Ahenk.UI.Controls
         public bool EstimatedActive { get; set; }
         public string ManualStatusLabel { get; set; }
         public int GlobalOffsetMs { get; set; }
+        public int DeviceOffsetMs { get; set; }
         public int TrackOffsetMs { get; set; }
+        public long TrackGeneration { get; set; }
+        public double ReportedMediaPositionSec { get; set; }
+        public double EstimatedMediaPositionSec { get; set; }
+        public double ObservationAgeMs { get; set; }
+        public double ClockDriftMs { get; set; }
+        public double AppliedCorrectionMs { get; set; }
+        public double EffectiveLyricTimeSec { get; set; }
+        public double WordProgress { get; set; }
+        public string DisplayRole { get; set; }
         public string TechnicalErrorDetail { get; set; }
         public int HttpStatusCode { get; set; }
         public string LookupStatus { get; set; }
@@ -58,6 +68,7 @@ namespace Ahenk.UI.Controls
         public event Action ReSearchRequested;
         public event Action ImportManualRequested;
         public event Action RetrySaveManualRequested;
+        public event Action ResetToAutoMatchRequested;
         public event Action<LyricMatchResult> AlternativeSelected;
 
         public LyricsDiagnosticsPanel()
@@ -103,6 +114,10 @@ namespace Ahenk.UI.Controls
             var importBtn = new Button { Content = "Manuel LRC yükle", FontSize = 11, Padding = new Thickness(9, 4, 9, 4), Margin = new Thickness(0, 0, 6, 4) };
             importBtn.Click += delegate { if (ImportManualRequested != null) ImportManualRequested(); };
             actions.Children.Add(importBtn);
+
+            var resetAutoBtn = new Button { Content = "Otomatik eşleşmeye dön", FontSize = 11, Padding = new Thickness(9, 4, 9, 4), Margin = new Thickness(0, 0, 6, 4) };
+            resetAutoBtn.Click += delegate { if (ResetToAutoMatchRequested != null) ResetToAutoMatchRequested(); };
+            actions.Children.Add(resetAutoBtn);
 
             retrySaveBtn.Click += delegate { if (RetrySaveManualRequested != null) RetrySaveManualRequested(); };
             actions.Children.Add(retrySaveBtn);
@@ -167,12 +182,15 @@ namespace Ahenk.UI.Controls
             manualLine.Text = "Manuel LRC: " + (string.IsNullOrWhiteSpace(info.ManualStatusLabel) ? "Yok" : info.ManualStatusLabel)
                 + (string.IsNullOrWhiteSpace(info.LookupStatus) ? "" : "  ·  Arama: " + info.LookupStatus);
 
-            int total = info.GlobalOffsetMs + info.TrackOffsetMs;
-            offsetLine.Text = string.Format("Zamanlama → Genel: {0:+#;-#;0} ms · Şarkı: {1:+#;-#;0} ms · Satır: {2} · Kelime: {3} · HTTP: {4}",
+            int total = info.GlobalOffsetMs + info.DeviceOffsetMs + info.TrackOffsetMs;
+            offsetLine.Text = string.Format("Zamanlama → Genel: {0:+#;-#;0} ms · Cihaz: {1:+#;-#;0} ms · Şarkı: {2:+#;-#;0} ms · Toplam: {3:+#;-#;0} ms · Satır: {4} · Kelime: {5} ({6:P0}) · HTTP: {7}",
                 info.GlobalOffsetMs,
+                info.DeviceOffsetMs,
                 info.TrackOffsetMs,
+                total,
                 info.ActiveLineIndex >= 0 ? info.ActiveLineIndex.ToString() : "—",
                 info.ActiveWordIndex >= 0 ? info.ActiveWordIndex.ToString() : "—",
+                Math.Max(0, Math.Min(1, info.WordProgress)),
                 info.HttpStatusCode > 0 ? info.HttpStatusCode.ToString() : "—");
 
             currentAlternatives = info.Alternatives ?? new List<LyricMatchResult>();
@@ -202,11 +220,19 @@ namespace Ahenk.UI.Controls
                 altRow.Visibility = Visibility.Collapsed;
             }
 
-            string diagMeta = string.Format("Sürüm: {0} | Renderer: {1} | Önbellek: {2} | Aday: {3}",
-                string.IsNullOrWhiteSpace(info.VersionLabel) ? "0.5.0" : info.VersionLabel,
+            string diagMeta = string.Format("Sürüm: {0} | Gen: #{1} | Rol: {2} | Renderer: {3} | Önbellek: {4} | Aday: {5}\nSaat → Rap: {6:F2}s · Tahmin: {7:F2}s · Efektif: {8:F2}s · Yaş: {9:F0} ms · Kayma: {10:+0;-0;0} ms · Düz: {11:+0;-0;0} ms",
+                string.IsNullOrWhiteSpace(info.VersionLabel) ? Ahenk.App.AppVersionInfo.Version : info.VersionLabel,
+                info.TrackGeneration,
+                string.IsNullOrWhiteSpace(info.DisplayRole) ? "Primary" : info.DisplayRole,
                 string.IsNullOrWhiteSpace(info.RendererState) ? "—" : info.RendererState,
                 info.CacheHit ? "HIT" : "MISS",
-                info.CandidatesChecked);
+                info.CandidatesChecked,
+                info.ReportedMediaPositionSec,
+                info.EstimatedMediaPositionSec,
+                info.EffectiveLyricTimeSec,
+                info.ObservationAgeMs,
+                info.ClockDriftMs,
+                info.AppliedCorrectionMs);
             if (!string.IsNullOrWhiteSpace(info.ExecutablePath))
                 diagMeta += "\nEXE: " + info.ExecutablePath;
             string errTxt = string.IsNullOrWhiteSpace(info.TechnicalErrorDetail)

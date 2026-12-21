@@ -85,8 +85,9 @@ namespace Ahenk.Services.Lyrics
                     ? Math.Max(0.25, double.IsInfinity(source[i + 1].End) ? 2.5 : source[i + 1].End - source[i + 1].At)
                     : 3.0;
 
-                // Cap vocal delivery span on huge gaps so final words don't stretch over a 10s instrumental break.
-                double maxReasonableVocalSpan = Math.Max(2.2, Math.Min(9.5, parts.Length * 0.72 + 1.6));
+                // Cap vocal delivery span on spacious pop/rock gaps so short phrases don't stretch across instrumental breaks.
+                // Dense rap lines (many words in short rawSpan) remain untouched because rawSpan <= maxReasonableVocalSpan.
+                double maxReasonableVocalSpan = Math.Max(1.25, Math.Min(7.5, parts.Length * 0.46 + 0.55));
                 double vocalSpan = Math.Min(rawSpan, maxReasonableVocalSpan);
                 if (neighborNextLen < 1.3 && !double.IsInfinity(line.End))
                     vocalSpan = Math.Min(rawSpan, Math.Max(0.18, vocalSpan * 0.96));
@@ -100,7 +101,9 @@ namespace Ahenk.Services.Lyrics
                     string rawWord = parts[k];
                     string bare = StripPunct(rawWord);
                     double syllables = EstimateSyllables(bare);
-                    double lenWeight = 0.55 + syllables * 0.65 + Math.Sqrt(Math.Max(1, bare.Length)) * 0.25;
+                    int graphemeCount = new System.Globalization.StringInfo(bare).LengthInTextElements;
+                    double sustainFactor = ComputeVowelSustainFactor(bare);
+                    double lenWeight = (0.55 + syllables * 0.65 + Math.Sqrt(Math.Max(1, graphemeCount)) * 0.25) * sustainFactor;
 
                     if (ShortFunctionWords.Contains(bare))
                         lenWeight *= 0.72;
@@ -183,6 +186,28 @@ namespace Ahenk.Services.Lyrics
             }
 
             return result;
+        }
+
+        static double ComputeVowelSustainFactor(string word)
+        {
+            if (string.IsNullOrEmpty(word) || word.Length < 3) return 1.0;
+            int maxRun = 1, run = 1;
+            char prev = char.ToLowerInvariant(word[0]);
+            for (int i = 1; i < word.Length; i++)
+            {
+                char c = char.ToLowerInvariant(word[i]);
+                if (IsVowelChar(c) && c == prev)
+                {
+                    run++;
+                    if (run > maxRun) maxRun = run;
+                }
+                else
+                {
+                    run = 1;
+                    prev = c;
+                }
+            }
+            return maxRun >= 3 ? Math.Min(1.75, 1.0 + (maxRun - 2) * 0.18) : 1.0;
         }
 
         static double EstimateSyllables(string word)

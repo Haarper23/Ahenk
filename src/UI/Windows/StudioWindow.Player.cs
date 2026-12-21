@@ -61,6 +61,18 @@ namespace Ahenk.UI.Windows
         readonly Grid stageHalo = new Grid { IsHitTestVisible = false, Opacity = 0.72 };
         readonly GradientStop stageHaloStop = new GradientStop(Color.FromArgb(115, 110, 210, 195), 0);
         readonly Border stageFrame = new Border { CornerRadius = new CornerRadius(20), BorderThickness = new Thickness(1), BorderBrush = AhenkDesignSystem.FrozenBrush(Color.FromArgb(52, 255, 255, 255)) };
+        readonly Border cinematicBackdropLayer = new Border
+        {
+            CornerRadius = new CornerRadius(28),
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            MaxWidth = 540,
+            MaxHeight = 360,
+            Margin = new Thickness(-32, -16, -32, -16)
+        };
+        readonly Image cinematicBackdropImg = new Image { Stretch = Stretch.UniformToFill, Opacity = 0.56 };
+        readonly Grid waitingStageOverlay = new Grid { IsHitTestVisible = false, Visibility = Visibility.Visible };
         readonly Grid seekArea = new Grid { Height = 28, Background = Brushes.Transparent, Focusable = true };
         readonly Border seekFill = new Border { Height = 5, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left };
         readonly Ellipse seekDot = new Ellipse { Width = 12, Height = 12, Fill = Ink("#EBFFF9"), Stroke = Ink("#17202A"), StrokeThickness = 1.5, HorizontalAlignment = HorizontalAlignment.Left };
@@ -101,6 +113,23 @@ namespace Ahenk.UI.Windows
             Visibility = Visibility.Collapsed
         };
         readonly Button toggleStatusDetailsBtn = new Button { Content = "Ayrıntılar", Padding = new Thickness(8, 4, 8, 4), FontSize = 11.5, Visibility = Visibility.Collapsed };
+        readonly Border legacyOffsetBanner = new Border { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 2) };
+        readonly TextBlock legacyOffsetText = new TextBlock { FontSize = 12, Foreground = Ink("#F6E9D7"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 340 };
+        public event Action AcceptLegacyOffsetRequested;
+        public event Action DismissLegacyOffsetRequested;
+        internal bool IsLegacyOffsetPromptVisibleForTest { get { return legacyOffsetBanner.Visibility == Visibility.Visible; } }
+        public void ShowLegacyOffsetPrompt(int? legacyMs)
+        {
+            if (legacyMs.HasValue && legacyMs.Value != 0)
+            {
+                legacyOffsetText.Text = string.Format("Bu parçaya ait olabilecek eski bir {0:+#;-#;0} ms zaman ayarı bulundu.", legacyMs.Value);
+                legacyOffsetBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                legacyOffsetBanner.Visibility = Visibility.Collapsed;
+            }
+        }
         LyricsStatusKind currentLyricsStatus = LyricsStatusKind.Idle;
         RecoveryAction currentLyricsActions = RecoveryAction.None;
         string currentLyricsDetail = "";
@@ -110,11 +139,52 @@ namespace Ahenk.UI.Windows
         readonly TranslateTransform seekShift = new TranslateTransform();
         bool showVinyl;
         double discTravel;
+        void UpdateCinematicBackdrop(ImageSource sourceImage)
+        {
+            cinematicBackdropImg.Source = sourceImage;
+        }
+
         void PositionVinyl()
         {
-            sleeve.Visibility = showVinyl && (boundSettings == null || boundSettings.ShowVinylPlatter) && discTravel > 1 ? Visibility.Visible : Visibility.Collapsed;
-            jacketShift.X = showVinyl ? -discTravel * .5 : 0;
+            string mode = boundSettings != null ? boundSettings.ArtworkPresentationMode : "ClassicVinyl";
+            bool isClean = string.Equals(mode, "CleanArtwork", StringComparison.OrdinalIgnoreCase);
+            bool isCinematic = string.Equals(mode, "CinematicArtwork", StringComparison.OrdinalIgnoreCase);
+            bool allowVinyl = (boundSettings == null || boundSettings.ShowVinylPlatter) && !isClean && !isCinematic;
+
+            // Never show the giant empty vinyl record on Spotify waiting state
+            record.Visibility = Visibility.Collapsed;
+            sleeve.Visibility = showVinyl && allowVinyl && discTravel > 1 ? Visibility.Visible : Visibility.Collapsed;
+            jacketShift.X = (showVinyl && allowVinyl) ? -discTravel * .5 : 0;
             sleeveShift.X = discTravel * .5;
+            cinematicBackdropLayer.Visibility = (isCinematic && showVinyl) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (isCinematic && showVinyl)
+            {
+                stageHalo.Opacity = 1.0;
+                albumAura.Opacity = 0.95;
+                stageFrame.CornerRadius = new CornerRadius(24);
+                stageFrame.BorderThickness = new Thickness(1.8);
+                stageFrame.BorderBrush = AhenkDesignSystem.FrozenBrush(Color.FromArgb(175, 120, 232, 203));
+                stageFrame.Effect = new DropShadowEffect { Color = Color.FromRgb(120, 232, 203), BlurRadius = 46, ShadowDepth = 0, Opacity = 0.55 };
+            }
+            else if (isClean)
+            {
+                stageHalo.Opacity = 0.10;
+                albumAura.Opacity = 0.08;
+                stageFrame.CornerRadius = new CornerRadius(12);
+                stageFrame.BorderThickness = new Thickness(1);
+                stageFrame.BorderBrush = AhenkDesignSystem.FrozenBrush(Color.FromArgb(26, 255, 255, 255));
+                stageFrame.Effect = null;
+            }
+            else
+            {
+                stageHalo.Opacity = showVinyl ? 0.65 : 0.25;
+                albumAura.Opacity = showVinyl ? 0.45 : 0.12;
+                stageFrame.CornerRadius = new CornerRadius(20);
+                stageFrame.BorderThickness = new Thickness(1);
+                stageFrame.BorderBrush = AhenkDesignSystem.FrozenBrush(Color.FromArgb(52, 255, 255, 255));
+                stageFrame.Effect = null;
+            }
         }
 
         static DrawingImage PressVinyl()
@@ -371,6 +441,32 @@ namespace Ahenk.UI.Windows
             if (!showRecovery || !hasDetail) statusDetailText.Visibility = Visibility.Collapsed;
         }
 
+        internal void ApplyAlbumCrossfadeProgressForTest(ImageSource outgoing, ImageSource incoming, double progress01)
+        {
+            double p = Math.Max(0.0, Math.Min(1.0, progress01));
+            double eased = Ahenk.UI.Motion.AhenkMotion.EaseOutCubic.Ease(p);
+            jacket.Outgoing.BeginAnimation(UIElement.OpacityProperty, null);
+            cover.BeginAnimation(UIElement.OpacityProperty, null);
+            jacket.Outgoing.Source = outgoing;
+            jacket.Outgoing.Opacity = 1.0 - eased;
+            jacket.Outgoing.Visibility = eased < 0.999 ? Visibility.Visible : Visibility.Collapsed;
+            cover.Source = incoming;
+            cover.Opacity = eased;
+            showVinyl = incoming != null;
+            waitingStageOverlay.Visibility = Visibility.Collapsed;
+            UpdateCinematicBackdrop(eased < 0.5 ? outgoing : incoming);
+            // Smooth backdrop tint interpolation between outgoing teal and incoming amber
+            stageHaloStop.Color = Color.FromArgb(
+                130,
+                (byte)(110 + (235 - 110) * eased),
+                (byte)(210 + (115 - 210) * eased),
+                (byte)(195 + (82 - 195) * eased));
+            PositionVinyl();
+        }
+
+        internal void SyncPlayerForTest(PlaybackSnapshot snap) { SyncPlayer(snap); }
+        internal bool IsQuickControlsVisibleForTest { get { return rightQuickPanel.Visibility == Visibility.Visible; } }
+
         void SyncPlayer(PlaybackSnapshot snap)
         {
             bool idle = !snap.IsDemo && !snap.IsLocalFile && string.IsNullOrEmpty(snap.Key);
@@ -453,6 +549,39 @@ namespace Ahenk.UI.Windows
             record.Children.Add(new Image { Source = pressing, Margin = new Thickness(15) });
 
             stage.Children.Add(record);
+            record.Visibility = Visibility.Collapsed;
+
+            // Sleek Spotify waiting stage overlay (replaces empty vinyl when no album cover is present)
+            var waitBg = new RadialGradientBrush(Color.FromArgb(72, 91, 228, 195), Color.FromArgb(220, 11, 15, 24))
+            {
+                Center = new Point(0.5, 0.45), GradientOrigin = new Point(0.5, 0.45), RadiusX = 0.72, RadiusY = 0.72
+            };
+            waitBg.Freeze();
+            waitingStageOverlay.Background = waitBg;
+            var waitContent = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var waitIcon = AhenkDesignSystem.CreateVectorIcon(AhenkIcons.WaveLogo, 54, AhenkTokens.DefaultAccent, 2.6);
+            waitIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            waitIcon.Margin = new Thickness(0, 0, 0, 14);
+            waitContent.Children.Add(waitIcon);
+            waitContent.Children.Add(new TextBlock
+            {
+                Text = "AHENK",
+                FontSize = 15,
+                FontWeight = FontWeights.Bold,
+                Foreground = AhenkDesignSystem.FrozenBrush(AhenkTokens.DefaultAccent),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            waitContent.Children.Add(new TextBlock
+            {
+                Text = "Spotify Bekleniyor",
+                FontSize = 13,
+                Foreground = AhenkDesignSystem.FrozenBrush(AhenkTokens.TextSecondary),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            waitingStageOverlay.Children.Add(waitContent);
+            stage.Children.Add(waitingStageOverlay);
+
             cover.Stretch = Stretch.Uniform;
             stage.Children.Add(jacket.Outgoing);
             stage.Children.Add(cover);
@@ -462,8 +591,22 @@ namespace Ahenk.UI.Windows
             albumAura.Children.Add(AuraLayer(auraLeft, .30, .40));
             albumAura.Children.Add(AuraLayer(auraRight, .70, .60));
             albumAura.Margin = new Thickness(0,-26,0,-20);
+
+            // Cinematic Artwork blurred album-art depth backdrop + vignette
+            var cinGrid = new Grid();
+            cinematicBackdropImg.Effect = new BlurEffect { Radius = 36, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+            cinGrid.Children.Add(cinematicBackdropImg);
+            var cinVignette = new RadialGradientBrush(Color.FromArgb(40, 8, 12, 20), Color.FromArgb(228, 7, 10, 17))
+            {
+                Center = new Point(0.5, 0.5), GradientOrigin = new Point(0.5, 0.5), RadiusX = 0.72, RadiusY = 0.72
+            };
+            cinVignette.Freeze();
+            cinGrid.Children.Add(new Border { Background = cinVignette });
+            cinematicBackdropLayer.Child = cinGrid;
+
             var hero = new Grid();
             hero.Children.Add(albumAura);
+            hero.Children.Add(cinematicBackdropLayer);
             hero.Children.Add(stageHalo);
             sleeve.RenderTransform = sleeveShift;
             sleeve.Margin = new Thickness(0,4,0,12);
@@ -479,19 +622,20 @@ namespace Ahenk.UI.Windows
             song.Foreground = Ink("#F6F8FC");
             artistLine.FontSize = 18;
             artistLine.Foreground = Ink("#BFC8D8");
-            prevVerse.FontSize = 12;
-            prevVerse.Foreground = Ink("#8E98AB");
-            prevVerse.Opacity = 0.68;
+            prevVerse.FontSize = 13;
+            prevVerse.Foreground = Ink("#ABB5C9");
+            prevVerse.Opacity = 0.88;
             prevVerse.Margin = new Thickness(0, 2, 0, 0);
             prevVerse.Visibility = Visibility.Collapsed;
-            verse.FontSize = 16;
+            verse.FontSize = 18;
+            verse.FontWeight = FontWeights.SemiBold;
             verse.Margin = new Thickness(0, 2, 0, 0);
             verse.Cursor = Cursors.Hand;
             verse.ToolTip = "Tam ekran söz sahnesini aç";
             verse.MouseLeftButtonDown += delegate { Raise(OpenWordsStageRequested); };
-            nextVerse.FontSize = 12;
-            nextVerse.Foreground = Ink("#8E98AB");
-            nextVerse.Opacity = 0.68;
+            nextVerse.FontSize = 13;
+            nextVerse.Foreground = Ink("#ABB5C9");
+            nextVerse.Opacity = 0.88;
             nextVerse.Margin = new Thickness(0, 1, 0, 2);
             nextVerse.Visibility = Visibility.Collapsed;
             foreach (var text in new[] { song, artistLine, prevVerse, verse, nextVerse })
@@ -591,6 +735,24 @@ namespace Ahenk.UI.Windows
             lyricsStatusBanner.Margin = new Thickness(0, 3, 0, 0);
             lyricsStatusBanner.Visibility = Visibility.Collapsed;
             stack.Children.Add(lyricsStatusBanner);
+
+            var legRow = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            legRow.Children.Add(legacyOffsetText);
+            var legAcceptBtn = AhenkDesignSystem.CreatePrimaryButton("Bu kayda uygula", AhenkTokens.DefaultAccent);
+            legAcceptBtn.Padding = new Thickness(10, 4, 10, 4); legAcceptBtn.FontSize = 11.5; legAcceptBtn.Margin = new Thickness(0, 0, 6, 0);
+            legAcceptBtn.Click += delegate { Raise(AcceptLegacyOffsetRequested); };
+            var legSkipBtn = AhenkDesignSystem.CreateSecondaryButton("Şimdilik atla");
+            legSkipBtn.Padding = new Thickness(10, 4, 10, 4); legSkipBtn.FontSize = 11.5;
+            legSkipBtn.Click += delegate { legacyOffsetBanner.Visibility = Visibility.Collapsed; Raise(DismissLegacyOffsetRequested); };
+            legRow.Children.Add(legAcceptBtn);
+            legRow.Children.Add(legSkipBtn);
+            legacyOffsetBanner.Child = legRow;
+            legacyOffsetBanner.Background = AhenkDesignSystem.FrozenBrush(Color.FromRgb(28, 26, 22), 0.90);
+            legacyOffsetBanner.BorderBrush = AhenkDesignSystem.FrozenBrush(Color.FromArgb(120, 245, 190, 105));
+            legacyOffsetBanner.BorderThickness = new Thickness(1);
+            legacyOffsetBanner.CornerRadius = new CornerRadius(12);
+            legacyOffsetBanner.Padding = new Thickness(12, 6, 12, 6);
+            stack.Children.Add(legacyOffsetBanner);
 
             var extras = new StackPanel();
             var files = new WrapPanel();

@@ -23,54 +23,83 @@ namespace Ahenk.UI.Windows
     internal sealed class JacketTransition
     {
         internal readonly Image Outgoing = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
-        readonly ScaleTransform zoom = new ScaleTransform();
-        readonly ScaleTransform outgoingZoom = new ScaleTransform();
         readonly Ahenk.UI.Motion.CancelableTransitionToken token = new Ahenk.UI.Motion.CancelableTransitionToken();
-
         internal long DebugRevision { get { return token.CurrentGeneration; } }
 
-        internal void Set(Image cover, ImageSource next, bool reduced)
+        static DoubleAnimation Tween(double from, double to, double ms)
         {
-            if (ReferenceEquals(cover.Source, next)) return;
-            var old = cover.Source;
-            cover.Source = next;
-            long current = token.NextGeneration();
-            bool animate = cover.IsVisible && !reduced && SystemParameters.ClientAreaAnimation;
-            cover.BeginAnimation(UIElement.OpacityProperty, null);
-            zoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            zoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            Outgoing.BeginAnimation(UIElement.OpacityProperty, null);
-            outgoingZoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            outgoingZoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-
-            if (!animate || old != null)
+            return new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms))
             {
-                Outgoing.Source = animate ? old : null;
-                if (Outgoing.Source != null)
-                {
-                    Outgoing.RenderTransformOrigin = new Point(.5, .5);
-                    Outgoing.RenderTransform = outgoingZoom;
-                    int outMs = Ahenk.UI.Motion.AhenkMotion.EffectiveDurationMs(Ahenk.UI.Motion.AhenkMotion.AlbumMs, reduced);
-                    var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(outMs))
-                        { EasingFunction = Ahenk.UI.Motion.AhenkMotion.EaseInOutSine };
-                    var retreat = new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(outMs))
-                        { EasingFunction = Ahenk.UI.Motion.AhenkMotion.EaseOutCubic, FillBehavior = FillBehavior.Stop };
-                    fade.Completed += delegate { if (token.IsValid(current)) Outgoing.Source = null; };
-                    Outgoing.BeginAnimation(UIElement.OpacityProperty, fade);
-                    outgoingZoom.BeginAnimation(ScaleTransform.ScaleXProperty, retreat);
-                    outgoingZoom.BeginAnimation(ScaleTransform.ScaleYProperty, retreat);
-                }
+                EasingFunction = Ahenk.UI.Motion.AhenkMotion.EaseInOutSine,
+                FillBehavior = FillBehavior.Stop
+            };
+        }
+
+        static void Scale(Image image, double from, double to, int ms)
+        {
+            var scale = new ScaleTransform(to, to);
+            image.RenderTransformOrigin = new Point(.5, .5);
+            image.RenderTransform = scale;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Tween(from, to, ms));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(from, to, ms));
+        }
+
+        internal void Set(Image cover, ImageSource next, bool reduced, string configured = "Automatic")
+        {
+            bool unchanged = ReferenceEquals(cover.Source, next);
+            if (unchanged && !reduced) return;
+            long current = token.NextGeneration();
+            // Spotify clears artwork before its thumbnail arrives. Continue the existing
+            // fade from its current opacity instead of bringing the old cover back.
+            bool awaiting = cover.Source == null;
+            var previous = awaiting ? Outgoing.Source : cover.Source;
+            double opacity = awaiting ? Outgoing.Opacity : cover.Opacity;
+            cover.BeginAnimation(UIElement.OpacityProperty, null);
+            Outgoing.BeginAnimation(UIElement.OpacityProperty, null);
+            cover.RenderTransform = Outgoing.RenderTransform = Transform.Identity;
+            cover.OpacityMask = null;
+            cover.Source = next;
+            Outgoing.Source = null;
+            if (!cover.IsVisible || reduced || !SystemParameters.ClientAreaAnimation) return;
+
+            string style = Ahenk.App.TrackTransitionController.ResolveEffectiveStyle(configured, false);
+            int ms = Ahenk.App.TrackTransitionController.ResolveDurationMs(style, false);
+            if (previous != null && opacity > 0.001)
+            {
+                Outgoing.Source = previous;
+                if (style == "DepthShift" || style == "VelvetFade")
+                    Scale(Outgoing, 1, style == "DepthShift" ? .86 : .97, ms);
+                var fade = Tween(opacity, 0, style == "VelvetFade" ? ms * .78 : ms);
+                fade.Completed += delegate {
+                    if (!token.IsValid(current)) return;
+                    Outgoing.Source = null;
+                    Outgoing.BeginAnimation(UIElement.OpacityProperty, null);
+                };
+                Outgoing.BeginAnimation(UIElement.OpacityProperty, fade);
             }
-            if (!animate || next == null) return;
-            cover.RenderTransformOrigin = new Point(.5, .5);
-            cover.RenderTransform = zoom;
-            int inMs = Ahenk.UI.Motion.AhenkMotion.EffectiveDurationMs(620, reduced);
-            var settle = new DoubleAnimation(.955, 1, TimeSpan.FromMilliseconds(inMs))
-                { EasingFunction = Ahenk.UI.Motion.AhenkMotion.EaseOutCubic, FillBehavior = FillBehavior.Stop };
-            zoom.BeginAnimation(ScaleTransform.ScaleXProperty, settle);
-            zoom.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
-            cover.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Ahenk.UI.Motion.AhenkMotion.EffectiveDurationMs(420, reduced)))
-                { FillBehavior = FillBehavior.Stop, EasingFunction = Ahenk.UI.Motion.AhenkMotion.EaseOutCubic });
+            if (next == null) return;
+            if (style == "LightSweep")
+            {
+                var sweep = new TranslateTransform(1.2, 0);
+                cover.OpacityMask = new LinearGradientBrush(Colors.White, Colors.Transparent,
+                    new Point(0, 0), new Point(.23, .045)) { RelativeTransform = sweep };
+                var reveal = Tween(-.5, 1.2, ms);
+                reveal.Completed += delegate { if (token.IsValid(current)) cover.OpacityMask = null; };
+                sweep.BeginAnimation(TranslateTransform.XProperty, reveal);
+                return;
+            }
+            if (style == "DepthShift" || style == "VelvetFade")
+                Scale(cover, style == "DepthShift" ? .81 : .965, 1, ms);
+            if (style == "VelvetFade")
+            {
+                // Hold the initial state during the delayed entrance.
+                var frames = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+                frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms * .18))));
+                frames.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Ahenk.UI.Motion.AhenkMotion.EaseInOutSine));
+                cover.BeginAnimation(UIElement.OpacityProperty, frames);
+            }
+            else cover.BeginAnimation(UIElement.OpacityProperty, Tween(0, 1, ms));
         }
     }
 
@@ -93,13 +122,10 @@ namespace Ahenk.UI.Windows
         readonly Grid record = new Grid();
         readonly RadialGradientBrush dawn = AlbumWash(), dusk = AlbumWash();
         readonly Grid albumLights = new Grid { IsHitTestVisible = false };
-        readonly Border screensaverVeil = new Border { IsHitTestVisible = false, Background = Brushes.Black, Opacity = 0, Visibility = Visibility.Collapsed };
-        readonly TextBlock screensaverClock = new TextBlock
-        {
-            FontSize = 42, FontWeight = FontWeights.Light, Foreground = new SolidColorBrush(Color.FromArgb(190, 240, 244, 250)),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 44, 42), Visibility = Visibility.Collapsed, IsHitTestVisible = false
-        };
+        readonly Grid ambientLayer = new Grid { Background = Brushes.Black, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        readonly AmbientScene ambientScene = new AmbientScene();
+        internal LyricStageHost AmbientHost { get { return ambientWords; } }
+        readonly LyricStageHost ambientWords = new LyricStageHost { ClipToBounds = true };
         readonly TextBlock galleryLyric = new TextBlock
         {
             FontSize = 19, FontWeight = FontWeights.Medium, Foreground = new SolidColorBrush(Color.FromArgb(220, 236, 244, 248)),
@@ -107,7 +133,6 @@ namespace Ahenk.UI.Windows
         };
         readonly TranslateTransform cinemaAlbumShift = new TranslateTransform();
         readonly TranslateTransform cinemaSkyShift = new TranslateTransform();
-        readonly TranslateTransform screensaverShift = new TranslateTransform();
         readonly ScaleTransform cinemaSkyScale = new ScaleTransform(1, 1);
         readonly TransformGroup cinemaSkyTransforms = new TransformGroup();
         bool cinemaAlbumRight;
@@ -290,7 +315,6 @@ namespace Ahenk.UI.Windows
             cinemaSkyTransforms.Children.Add(cinemaSkyShift);
             sky.RenderTransformOrigin = new Point(0.5, 0.5);
             sky.RenderTransform = cinemaSkyTransforms;
-            canvas.RenderTransform = screensaverShift;
 
             album.Children.Add(title);
             artist.Foreground = Brushes.LightGray;
@@ -306,8 +330,14 @@ namespace Ahenk.UI.Windows
 
             canvas.Children.Add(sky);
             canvas.Children.Add(crossfadeOverlay);
-            canvas.Children.Add(screensaverVeil);
-            canvas.Children.Add(screensaverClock);
+            ambientLayer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(45, GridUnitType.Star) });
+            ambientLayer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(55, GridUnitType.Star) });
+            Grid.SetRowSpan(ambientScene, 2);
+            Grid.SetRow(ambientWords, 1);
+            ambientWords.SetStyle(LyricStyleId.Messenger);
+            ambientLayer.Children.Add(ambientScene);
+            ambientLayer.Children.Add(ambientWords);
+            canvas.Children.Add(ambientLayer);
             empty.VerticalAlignment = VerticalAlignment.Center;
             empty.Margin = new Thickness(35);
             canvas.Children.Add(empty);
@@ -532,6 +562,11 @@ namespace Ahenk.UI.Windows
             SetStyle(style);
         }
 
+        public void SetCustomStory(LyricStoryDocument doc)
+        {
+            sky.SetCustomStory(doc);
+        }
+
         public void SetStyle(LyricStyleId style)
         {
             bool changed = currentStyleId != style;
@@ -633,22 +668,16 @@ namespace Ahenk.UI.Windows
             albumLights.Visibility = (showAlbum || mode == FullscreenPresentationMode.AmbientScreensaver) ? Visibility.Visible : Visibility.Hidden;
             backdrop.Visibility = (mode == FullscreenPresentationMode.AlbumGallery || mode == FullscreenPresentationMode.AmbientScreensaver) ? Visibility.Visible : Visibility.Hidden;
             sky.Visibility = showSky ? Visibility.Visible : Visibility.Hidden;
-            screensaverVeil.Visibility = mode == FullscreenPresentationMode.AmbientScreensaver ? Visibility.Visible : Visibility.Collapsed;
-            screensaverClock.Visibility = mode == FullscreenPresentationMode.AmbientScreensaver ? Visibility.Visible : Visibility.Collapsed;
+            bool ambient = mode == FullscreenPresentationMode.AmbientScreensaver;
+            ambientLayer.Visibility = ambient ? Visibility.Visible : Visibility.Collapsed;
             galleryLyric.Visibility = mode == FullscreenPresentationMode.AlbumGallery ? Visibility.Visible : Visibility.Collapsed;
-            if (mode != FullscreenPresentationMode.AmbientScreensaver)
-            {
-                screensaverShift.X = 0;
-                screensaverShift.Y = 0;
-                screensaverVeil.Opacity = 0;
-            }
 
             empty.Visibility = Visibility.Hidden;
             switchMode.Content = wordsMode ? "Albüm görünümü" : "Söz sahnesi";
             for (int i = 0; i < styleButtons.Count; i++)
-                styleButtons[i].Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
-            styleSelector.Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
-            goldenBtn.Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
+                styleButtons[i].Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
+            styleSelector.Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
+            goldenBtn.Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
             ArrangeAlbum();
             Wake();
             if (ModeChanged != null) ModeChanged();
@@ -725,9 +754,9 @@ namespace Ahenk.UI.Windows
             artist.Visibility = showMeta ? Visibility.Visible : Visibility.Collapsed;
             title.Text = track;
             artist.Text = string.IsNullOrWhiteSpace(by) ? provider : by;
-            if (cover.Source != image)
+            if (cover.Source != image || (reducedMotion && (cover.HasAnimatedProperties || cover.OpacityMask != null || jacket.Outgoing.Source != null)))
             {
-                jacket.Set(cover, image, reducedMotion);
+                jacket.Set(cover, image, reducedMotion, settings == null ? null : settings.TrackTransitionStyle);
                 backdrop.Source = image;
             }
             record.Visibility = image == null ? Visibility.Visible : Visibility.Hidden;
@@ -741,21 +770,6 @@ namespace Ahenk.UI.Windows
             if (settings != null)
             {
                 cinemaAlbumRight = settings.CinemaAlbumOnRight;
-                if (presentationMode == FullscreenPresentationMode.AmbientScreensaver)
-                {
-                    screensaverVeil.Opacity = Math.Max(0.0, Math.Min(0.75, (100.0 - settings.ScreensaverDimPercent) * 0.01));
-                    screensaverClock.Visibility = settings.ScreensaverShowClock ? Visibility.Visible : Visibility.Collapsed;
-                    screensaverClock.Text = DateTime.Now.ToString("HH:mm");
-                    if (!reducedMotion && settings.ScreensaverOledShift)
-                    {
-                        screensaverShift.X = Math.Round(12.0 * Math.Sin(lyricTime * 0.09), 1);
-                        screensaverShift.Y = Math.Round(8.0 * Math.Cos(lyricTime * 0.07), 1);
-                    }
-                    else
-                    {
-                        screensaverShift.X = screensaverShift.Y = 0;
-                    }
-                }
             }
 
             if (presentationMode == FullscreenPresentationMode.AlbumGallery)
@@ -764,9 +778,21 @@ namespace Ahenk.UI.Windows
                 galleryLyric.Text = (curLineIdx >= 0 && curLineIdx < lines.Count && !lines[curLineIdx].IsSilenceMarker) ? (lines[curLineIdx].Text ?? "").Trim() : "";
             }
 
-            double intro = wordsMode && presentationMode != FullscreenPresentationMode.AhenkCinema ? LrcParser.IntroRemaining(lines, lyricTime) : 0;
+            bool ambient = presentationMode == FullscreenPresentationMode.AmbientScreensaver;
+            double intro = wordsMode && !ambient && presentationMode != FullscreenPresentationMode.AhenkCinema ? LrcParser.IntroRemaining(lines, lyricTime) : 0;
             introStrip.Visibility = intro > 0 && showMeta ? Visibility.Visible : Visibility.Collapsed;
-            if (wordsMode)
+            if (ambient)
+            {
+                var s = settings ?? new LightSettings();
+                album.Visibility = backdrop.Visibility = albumLights.Visibility = sky.Visibility = empty.Visibility = Visibility.Hidden;
+                introStrip.Visibility = Visibility.Collapsed;
+                ambientScene.Update(DateTime.Now, image, showMeta ? track : "", showMeta ? artist.Text : "",
+                    lastSkyPrimary, lastSkySecondary, s.ScreensaverShowClock, reducedMotion, s.ScreensaverOledShift,
+                    s.ScreensaverDimPercent * .01, s.AmbientBackdrop, s.AmbientWallpaperPath);
+                ambientWords.SetPalette(lastSkyPrimary, lastSkySecondary);
+                ambientWords.Sync(lines, timingKind, lyricTime, audioLevel, reducedMotion, audioFrame, s, image, track, by, active, false, seekGeneration);
+            }
+            else if (wordsMode)
             {
                 if (presentationMode == FullscreenPresentationMode.AhenkCinema)
                 {

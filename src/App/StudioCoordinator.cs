@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -60,6 +61,8 @@ namespace Ahenk.App
 
         SessionStageWindow theater;
         string activeStageDevice;
+        readonly LyricStoryStore storyStore = new LyricStoryStore();
+        LyricStoryDocument activeCustomStory;
         TrackIdentity activeTrack = new TrackIdentity();
         LyricDocument currentLyrics = new LyricDocument();
         List<Line> activeRenderLines = new List<Line>();
@@ -77,7 +80,9 @@ namespace Ahenk.App
         bool lastStaticSettled;
         double stageRasterAccumMs;
         long lyricsRevision;
+        long documentContentRevision;
         int trackOffsetMs;
+        string activeSourceFingerprint = "";
         string sessionManualTrackKey = "";
         string sessionManualRawContent = "";
         bool sessionManualUnsaved;
@@ -118,16 +123,22 @@ namespace Ahenk.App
             WireWindowEvents();
             WireServiceEvents();
 
-            sync.Tick += delegate { if (!localAudio.IsActive && !closing) spotify.Poll(); };
+            sync.Tick += delegate
+            {
+                if (closing) return;
+                if (!localAudio.IsActive) spotify.Poll();
+                UpdateAmbientIdle();
+            };
             saveTimer.Tick += delegate { SaveLighting(); };
 
             window.SetActiveStyle(currentStyle);
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+            RefreshAllOffsetDisplays();
             window.RefreshPresets(presetStore.GetAll(), lighting.ActivePresetId);
             window.RefreshScenes(sceneStore.GetAll(), lighting.ActiveSceneId);
             multiDisplay.RebuildTopology(lighting);
             window.RefreshDisplayTopology(multiDisplay.CurrentTopology, false, lighting);
             multiDisplay.StageClosed += delegate { OnPanoramaClosed(); };
+            multiDisplay.AmbientToggleRequested += TogglePlayback;
             ApplyEffectiveQualityTier();
             ApplyPalette(true);
             ApplyShape();
@@ -187,11 +198,42 @@ namespace Ahenk.App
             window.SkipLocalRequested += seconds => { localAudio.SkipBy(seconds); Draw(); };
             window.SendSpotifyCommandRequested += async cmd => { if (!localAudio.IsActive) await spotify.SendPlaybackAsync(cmd); };
             window.ImportLyricsRequested += ImportLyrics;
+            window.ImportStoryRequested += ImportStory;
+            window.RemoveStoryRequested += RemoveStory;
+            window.PreviewStoryRequested += PreviewStory;
+            window.StoryModeChanged += delegate { ApplyCustomStoryForCurrentTrack(); Draw(); };
             window.RetrySaveManualLyricsRequested += RetrySaveManualLyrics;
             window.ReSearchLyricsRequested += delegate { ReloadSpotifyLyrics(true); };
+            window.AcceptLegacyOffsetRequested += delegate
+            {
+                int legMs;
+                if (!string.IsNullOrEmpty(activeTrack.RuntimeKey)
+                    && !string.IsNullOrEmpty(activeSourceFingerprint)
+                    && cacheStore.HasAmbiguousLegacyOffset(activeTrack, out legMs))
+                {
+                    if (cacheStore.AcceptLegacyOffsetForSource(activeTrack, activeSourceFingerprint))
+                    {
+                        trackOffsetMs = legMs;
+                        window.ShowLegacyOffsetPrompt(null);
+                        RefreshAllOffsetDisplays();
+                        Draw();
+                        window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Success, Category = NotificationCategory.Lyrics, Message = string.Format("Eski kalibrasyon bu kayda uygulandı ({0:+#;-#;0} ms).", legMs) });
+                    }
+                    else
+                    {
+                        window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Kalibrasyon diske kaydedilemedi; eski veri korundu." });
+                    }
+                }
+            };
+            window.DismissLegacyOffsetRequested += delegate { window.ShowLegacyOffsetPrompt(null); };
             window.AlternativeMatchSelected += ApplyAlternativeMatch;
+            window.ResetToAutoMatchRequested += ResetToAutoMatch;
             window.GoldenConstellationRequested += ActivateGoldenConstellationScene;
             window.DesktopLyricsEditModeToggled += enabled => { overlay.SetLyricsEditMode(enabled); };
+            window.Activated += delegate { UpdateOverlaySelfAvoidance(); };
+            window.Deactivated += delegate { overlay.SetStudioForegroundDisplay(null); };
+            window.LocationChanged += delegate { UpdateOverlaySelfAvoidance(); };
+            window.StateChanged += delegate { UpdateOverlaySelfAvoidance(); };
             window.ToggleDesktopLyricsRequested += delegate
             {
                 lighting.WordsEnabled = !lighting.WordsEnabled;
@@ -227,6 +269,8 @@ namespace Ahenk.App
             window.OffsetSaveRequested += delegate { SaveTrackOffsetExplicit(); Draw(); };
             window.GlobalOffsetChangeRequested += delta => { ChangeGlobalOffset(delta); Draw(); };
             window.GlobalOffsetResetRequested += delegate { ResetGlobalOffset(); Draw(); };
+            window.DeviceOffsetChangeRequested += delta => { ChangeDeviceOffset(delta); Draw(); };
+            window.DeviceOffsetResetRequested += delegate { ResetDeviceOffset(); Draw(); };
             window.DisplaySelectionChanged += display => { overlay.Configure(lighting, activeStageDevice); Draw(); };
             window.StageDisplaySelectionChanged += stageDisplay => { RelocateStage(stageDisplay); Draw(); };
             window.MonitorProfilesChanged += delegate { overlay.Configure(lighting, activeStageDevice); ApplyEffectiveQualityTier(); Draw(); };
@@ -245,9 +289,9 @@ namespace Ahenk.App
             window.LightModeChanged += delegate
             {
                 lighting.SpotifyMode = null;
+                lighting.LightingDirectorMode = "Manual";
                 lightingEngine.Reset();
                 overlay.ResetMonitorEngines();
-                audioService.Reset();
                 Draw();
             };
             window.LightingChanged += delegate
@@ -307,6 +351,7 @@ namespace Ahenk.App
                 ScheduleLightingSave();
             };
             window.SceneSelectedRequested += id => ApplyScene(id);
+            window.RestorePreviousThemeRequested += RestorePreviousTheme;
             window.CustomSceneSavedRequested += (name, desc) => SaveCustomScene(name, desc);
             window.CustomSceneDeletedRequested += id => DeleteCustomScene(id);
             window.CustomSceneDuplicatedRequested += id => DuplicateCustomScene(id);
@@ -341,8 +386,9 @@ namespace Ahenk.App
                 paletteGeneration++;
                 activeTrack = BuildSpotifyTrackIdentity(spotify.Key, artist, title, album, length);
                 transitionController.BeginTrack(activeTrack.RuntimeKey);
-                trackOffsetMs = cacheStore.GetTrackOffsetMs(activeTrack);
-                window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+                activeSourceFingerprint = "";
+                trackOffsetMs = 0;
+                RefreshAllOffsetDisplays();
 
                 window.SetCover(null);
                 window.SetSongText(title + " · " + artist);
@@ -355,6 +401,7 @@ namespace Ahenk.App
                 overlay.ResetMonitorEngines();
                 window.ResetLyricsEnvelope();
                 if (theater != null) theater.ResetLyricsEnvelope();
+                ApplyCustomStoryForCurrentTrack();
                 UpdateSpotifyScene(spotify.Key);
                 RestorePaletteIfCoverMissing(paletteGeneration);
                 ReloadSpotifyLyrics();
@@ -367,16 +414,19 @@ namespace Ahenk.App
                 if (activeTrack.DurationSeconds <= 1.0 && resolvedLen > 5.0)
                 {
                     activeTrack = BuildSpotifyTrackIdentity(spotify.Key, spotify.Artist, spotify.Title, spotify.Album, resolvedLen);
-                    trackOffsetMs = cacheStore.GetTrackOffsetMs(activeTrack);
-                    window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+                    trackOffsetMs = string.IsNullOrEmpty(activeSourceFingerprint)
+                        ? 0
+                        : cacheStore.GetTrackOffsetMs(activeTrack, activeSourceFingerprint);
+                    RefreshAllOffsetDisplays();
                     if (!HasInSessionManualFor(activeTrack)) ReloadSpotifyLyrics();
                 }
             };
 
-            spotify.CoverLoaded += bmp =>
+            spotify.CoverLoaded += (bmp, generation, key) =>
             {
                 if (localAudio.IsActive || closing) return;
-                if (!transitionController.TryCommitCover(transitionController.CurrentGeneration, activeTrack.RuntimeKey)) return;
+                if (generation != spotify.SessionGeneration || activeTrack == null || activeTrack.RuntimeKey != key) return;
+                if (!transitionController.TryCommitCover(transitionController.CurrentGeneration, key)) return;
                 window.SetCover(bmp);
                 StartAsyncAlbumPaletteExtraction(bmp, lighting.MonochromeComplementary);
                 Draw();
@@ -752,8 +802,9 @@ namespace Ahenk.App
             }));
         }
 
-        void StartPanorama()
+        void StartPanorama(bool ambient = false)
         {
+            automaticAmbient = false;
             multiDisplay.RebuildTopology(lighting);
             if (multiDisplay.CurrentTopology.ActiveViewports.Count == 0)
             {
@@ -766,7 +817,8 @@ namespace Ahenk.App
                 theater = null;
                 activeStageDevice = null;
             }
-            multiDisplay.Start(lighting);
+            multiDisplay.Start(lighting, ambient);
+            multiDisplay.SetCustomStory(activeCustomStory);
             if (multiDisplay.IsActive)
                 overlay.Hide();
             window.RefreshDisplayTopology(multiDisplay.CurrentTopology, multiDisplay.IsActive, lighting);
@@ -777,11 +829,14 @@ namespace Ahenk.App
 
         void StopPanorama()
         {
+            if (!multiDisplay.IsActive) return;
             multiDisplay.Stop();
+            OnPanoramaClosed();
         }
 
         void OnPanoramaClosed()
         {
+            automaticAmbient = false;
             window.RefreshDisplayTopology(multiDisplay.CurrentTopology, multiDisplay.IsActive, lighting);
             if (!closing)
             {
@@ -795,6 +850,7 @@ namespace Ahenk.App
         {
             var sc = sceneStore.FindById(sceneId);
             if (sc == null) return;
+            sceneStore.CapturePreThemeSnapshot(lighting);
             lighting.SelectSpotifyScene(null);
             SceneStore.ApplyScene(sc, lighting, presetStore);
             currentStyle = LyricFrameContext.ParseStyle(lighting.LyricStyle);
@@ -804,6 +860,25 @@ namespace Ahenk.App
             multiDisplay.RebuildTopology(lighting);
             window.RefreshLightingUi(lighting, presetStore.GetAll());
             window.RefreshScenes(sceneStore.GetAll(), lighting.ActiveSceneId);
+            window.SetRestorePreviousThemeEnabled(sceneStore.CanRestorePreviousTheme);
+            window.RefreshDisplayTopology(multiDisplay.CurrentTopology, multiDisplay.IsActive, lighting);
+            ApplyPalette(false);
+            ApplyShape();
+            ApplyEffectiveQualityTier();
+            ScheduleLightingSave();
+            Draw();
+        }
+
+        void RestorePreviousTheme()
+        {
+            if (!sceneStore.RestorePreviousTheme(lighting, presetStore)) return;
+            currentStyle = LyricFrameContext.ParseStyle(lighting.LyricStyle);
+            window.SetActiveStyle(currentStyle);
+            if (theater != null) theater.SetStyle(currentStyle);
+            multiDisplay.RebuildTopology(lighting);
+            window.RefreshLightingUi(lighting, presetStore.GetAll());
+            window.RefreshScenes(sceneStore.GetAll(), lighting.ActiveSceneId);
+            window.SetRestorePreviousThemeEnabled(sceneStore.CanRestorePreviousTheme);
             window.RefreshDisplayTopology(multiDisplay.CurrentTopology, multiDisplay.IsActive, lighting);
             ApplyPalette(false);
             ApplyShape();
@@ -936,7 +1011,7 @@ namespace Ahenk.App
                 trayFlyout.NextRequested += async delegate { if (!localAudio.IsActive) await spotify.SendPlaybackAsync("next"); };
                 trayFlyout.QuickSettingsEdited += delegate
                 {
-                    trayFlyout.ReadEditedValues(lighting);
+                    // TrayFlyoutWindow now mutates bound lighting fields granularly without overwriting unrelated ColorMode.
                     window.RefreshLightingUi(lighting, null);
                     ApplyShape();
                     ApplyPalette(false);
@@ -944,6 +1019,67 @@ namespace Ahenk.App
                     Draw();
                 };
                 trayFlyout.LyricStyleChanged += style => { SetLyricStyle(style, true); };
+                trayFlyout.OffsetAdjustRequested += delta =>
+                {
+                    string message;
+                    var res = TryApplyTrayTrackOffset(cacheStore, activeTrack, activeSourceFingerprint, trayFlyout.BoundTrackKey, ref trackOffsetMs, delta, out message);
+                    if (res == TrayOffsetResult.Rejected)
+                    {
+                        if (!string.IsNullOrEmpty(message))
+                            window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+                        return;
+                    }
+                    if (res == TrayOffsetResult.AppliedSessionOnly && !string.IsNullOrEmpty(message))
+                        window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+                    ClearTaps("");
+                    RefreshAllOffsetDisplays();
+                    Draw();
+                };
+                trayFlyout.OffsetResetRequested += delegate
+                {
+                    string message;
+                    var res = TryResetTrayTrackOffset(cacheStore, activeTrack, activeSourceFingerprint, trayFlyout.BoundTrackKey, ref trackOffsetMs, out message);
+                    if (res == TrayOffsetResult.Rejected)
+                    {
+                        if (!string.IsNullOrEmpty(message))
+                            window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+                        return;
+                    }
+                    if (res == TrayOffsetResult.AppliedSessionOnly && !string.IsNullOrEmpty(message))
+                        window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+                    ClearTaps("");
+                    RefreshAllOffsetDisplays();
+                    Draw();
+                };
+                trayFlyout.AutoMatchLyricsRequested += delegate { ReloadSpotifyLyrics(true); };
+                trayFlyout.OpenLyricsStageRequested += delegate { OpenStage(true); };
+                trayFlyout.DisplayRoleChanged += (devId, role) =>
+                {
+                    multiDisplay.RebuildTopology(lighting);
+                    window.RefreshDisplayTopology(multiDisplay.CurrentTopology, multiDisplay.IsActive, lighting);
+                    ApplyEffectiveQualityTier();
+                    ScheduleLightingSave();
+                    Draw();
+                };
+                trayFlyout.DisplayQuickActionRequested += act =>
+                {
+                    if (act == "all" || act == "primary")
+                    {
+                        lighting.Display = act;
+                        overlay.Configure(lighting, activeStageDevice);
+                        window.RefreshDisplays(lighting.Display, lighting.StageDisplay);
+                        ScheduleLightingSave();
+                        Draw();
+                    }
+                    else if (act == "panorama") StartPanorama(false);
+                    else if (act == "dual")
+                    {
+                        lighting.MultiDisplayMode = "DualPerspective";
+                        StartPanorama(false);
+                    }
+                    else if (act == "ambient") StartPanorama(true);
+                    else if (act == "stop") { StopPanorama(); }
+                };
                 trayFlyout.DisplayQuickSelected += tag =>
                 {
                     lighting.Display = tag;
@@ -963,14 +1099,39 @@ namespace Ahenk.App
             }
             else
             {
-                trayFlyout.PositionNearCursor();
+                // Apply real state & layout BEFORE positioning so expanded height never clips off-screen.
                 var displays = multiDisplay.CurrentTopology != null && multiDisplay.CurrentTopology.AllDisplays != null
                     ? multiDisplay.CurrentTopology.AllDisplays
                     : DisplayTopology.EnumerateLive();
                 trayFlyout.SyncState(reusableSnapshot, lighting, displays);
+                RefreshAllOffsetDisplays();
                 trayFlyout.Show();
+                trayFlyout.UpdateLayout();
+                trayFlyout.PositionNearCursor();
                 trayFlyout.Activate();
             }
+        }
+
+        void UpdateOverlaySelfAvoidance()
+        {
+            if (window == null || overlay == null) return;
+            if (!window.IsActive || !window.IsVisible || window.WindowState == WindowState.Minimized)
+            {
+                overlay.SetStudioForegroundDisplay(null);
+                return;
+            }
+            try
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    var scr = System.Windows.Forms.Screen.FromHandle(hwnd);
+                    overlay.SetStudioForegroundDisplay(scr != null ? scr.DeviceName : null);
+                    return;
+                }
+            }
+            catch (Exception) { }
+            overlay.SetStudioForegroundDisplay(null);
         }
 
         void RelocateStage(string stageSelection)
@@ -998,7 +1159,7 @@ namespace Ahenk.App
             activeTrack = new TrackIdentity();
             transitionController.ResetToIdle();
             trackOffsetMs = 0;
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, 0);
+            RefreshAllOffsetDisplays();
             window.SetCover(null);
             lyricsRevision++;
             lastOnlineAlternatives.Clear();
@@ -1007,6 +1168,7 @@ namespace Ahenk.App
             window.ResetLyricsEnvelope();
             if (theater != null) theater.ResetLyricsEnvelope();
             overlay.ResetMonitorEngines();
+            ApplyCustomStoryForCurrentTrack();
             window.SetSongText("Spotify bekleniyor");
             window.ClearNotification();
             window.SetLyricsStatus(LyricsStatusKind.Idle, message, RecoveryAction.None);
@@ -1073,8 +1235,9 @@ namespace Ahenk.App
 
             activeTrack = localTrack;
             transitionController.BeginTrack(activeTrack.RuntimeKey);
-            trackOffsetMs = cacheStore.GetTrackOffsetMs(activeTrack);
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+            activeSourceFingerprint = "";
+            trackOffsetMs = 0;
+            RefreshAllOffsetDisplays();
 
             var coverImage = localAudio.Open(path, demoFile);
             window.SetCover(coverImage);
@@ -1091,6 +1254,7 @@ namespace Ahenk.App
             lightingEngine.Reset();
             overlay.ResetMonitorEngines();
             window.ResetLyricsEnvelope();
+            ApplyCustomStoryForCurrentTrack();
             if (theater != null) theater.ResetLyricsEnvelope();
             if (coverImage is BitmapSource)
             {
@@ -1126,23 +1290,86 @@ namespace Ahenk.App
                 await spotify.SendPlaybackAsync(spotify.IsPlaying ? "pause" : "play");
         }
 
-        void OpenFullscreenMode(FullscreenPresentationMode mode)
+        [StructLayout(LayoutKind.Sequential)]
+        struct LastInput
         {
-            if (mode == FullscreenPresentationMode.PanoramaImmersion && multiDisplay != null && lighting.SelectedDisplayIds != null && lighting.SelectedDisplayIds.Count >= 2)
+            public uint Size;
+            public uint Tick;
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool GetLastInputInfo(ref LastInput input);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+
+        [DllImport("user32.dll")]
+        static extern bool CloseDesktop(IntPtr desktop);
+
+        bool automaticAmbient;
+        uint? lastAmbientInput;
+        long ambientMinute;
+
+        static bool CanReadInputDesktop()
+        {
+            // Read-only probe. Never switch desktops or change Windows lock policy.
+            IntPtr desktop = OpenInputDesktop(0, false, 1);
+            if (desktop == IntPtr.Zero) return false;
+            CloseDesktop(desktop);
+            return true;
+        }
+
+        void UpdateAmbientIdle()
+        {
+            bool playing = localAudio.IsActive ? !localAudio.IsPaused : spotify.IsPlaying;
+            bool ambient = (theater != null && theater.PresentationMode == FullscreenPresentationMode.AmbientScreensaver)
+                || (multiDisplay.IsActive && multiDisplay.IsAmbient);
+            if (!ambient) automaticAmbient = false;
+            if (ambient && !playing && !automaticAmbient)
             {
-                StartPanorama();
+                long minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+                if (ambientMinute != minute) { ambientMinute = minute; Draw(); }
+            }
+            int minutes = lighting.AmbientIdleMinutes;
+            if (!automaticAmbient && (minutes <= 0 || !playing || theater != null || multiDisplay.IsActive)) return;
+            var input = new LastInput { Size = (uint)Marshal.SizeOf(typeof(LastInput)) };
+            bool idle = minutes > 0 && playing && GetLastInputInfo(ref input)
+                && unchecked((uint)Environment.TickCount - input.Tick) >= minutes * 60000L;
+            if (automaticAmbient)
+            {
+                if (idle && lastAmbientInput == input.Tick && CanReadInputDesktop()) return;
+                automaticAmbient = false;
+                if (theater != null) theater.Close();
+                else if (multiDisplay.IsActive && multiDisplay.IsAmbient) StopPanorama();
                 return;
             }
-            OpenStage(mode != FullscreenPresentationMode.AlbumGallery);
+            if (!idle || lastAmbientInput == input.Tick || !CanReadInputDesktop()) return;
+            lastAmbientInput = input.Tick;
+            OpenFullscreenMode(FullscreenPresentationMode.AmbientScreensaver);
+            automaticAmbient = (theater != null && theater.PresentationMode == FullscreenPresentationMode.AmbientScreensaver)
+                || (multiDisplay.IsActive && multiDisplay.IsAmbient);
+        }
+
+        void OpenFullscreenMode(FullscreenPresentationMode mode)
+        {
+            bool ambient = mode == FullscreenPresentationMode.AmbientScreensaver;
+            if ((ambient || mode == FullscreenPresentationMode.PanoramaImmersion) && multiDisplay != null && lighting.SelectedDisplayIds != null && lighting.SelectedDisplayIds.Count >= 2)
+            {
+                StartPanorama(ambient);
+                return;
+            }
+            OpenStage(mode != FullscreenPresentationMode.AlbumGallery, ambient && lighting.SelectedDisplayIds != null &&
+                lighting.SelectedDisplayIds.Count == 1 ? lighting.SelectedDisplayIds[0] : null);
             if (theater != null)
                 theater.SetPresentationMode(mode);
         }
 
-        void OpenStage(bool words)
+        void OpenStage(bool words, string selectedDevice = null)
         {
+            automaticAmbient = false;
             if (multiDisplay.IsActive)
                 multiDisplay.Stop();
-            var targetScreen = DisplaysManager.ResolveStageScreen(lighting.StageDisplay);
+            var targetScreen = DisplaysManager.ResolveStageScreen(selectedDevice ?? lighting.StageDisplay);
             if (theater != null)
             {
                 if (targetScreen != null)
@@ -1160,6 +1387,7 @@ namespace Ahenk.App
 
             theater = new SessionStageWindow(window, TogglePlayback, words);
             theater.SetStyle(currentStyle);
+            theater.SetCustomStory(activeCustomStory);
             theater.ModeChanged += Draw;
             theater.StyleChanged += style => { SetLyricStyle(style, true); };
             theater.GoldenConstellationRequested += ActivateGoldenConstellationScene;
@@ -1190,24 +1418,59 @@ namespace Ahenk.App
 
         void CancelPendingLyrics()
         {
-            if (lyricsCts != null)
-            {
-                try { lyricsCts.Cancel(); }
-                catch (ObjectDisposedException) { }
-                lyricsCts.Dispose();
-                lyricsCts = null;
-            }
+            CancelLyricsRequest(ref lyricsCts, ref lyricsRevision);
+        }
+
+        internal static void CancelLyricsRequest(ref CancellationTokenSource current, ref long revision)
+        {
+            // Cancel may synchronously resume the old lookup, including its finally block.
+            // Detach before invoking callbacks; the lookup owns and disposes its own source.
+            var pending = current;
+            if (pending == null) return;
+            current = null;
+            revision++;
+            pending.Cancel();
         }
 
         void SetLyricDocument(LyricDocument doc)
         {
             ClearTaps("");
             currentLyrics = doc ?? new LyricDocument();
+            documentContentRevision++;
+            currentLyrics.Revision = documentContentRevision;
+            activeSourceFingerprint = ResolveDocumentSourceFingerprint(currentLyrics);
+            currentLyrics.SourceFingerprint = activeSourceFingerprint;
+            trackOffsetMs = ResolveSourceOffsetForDocument(cacheStore, activeTrack, currentLyrics, activeSourceFingerprint);
+            int pendingLegacyMs;
+            if (!string.IsNullOrEmpty(activeTrack.RuntimeKey)
+                && !string.IsNullOrEmpty(activeSourceFingerprint)
+                && trackOffsetMs == 0
+                && cacheStore.HasAmbiguousLegacyOffset(activeTrack, out pendingLegacyMs))
+                window.ShowLegacyOffsetPrompt(pendingLegacyMs);
+            else
+                window.ShowLegacyOffsetPrompt(null);
+            RefreshAllOffsetDisplays();
             RebuildActiveRenderLines();
+        }
+
+        internal static string ResolveDocumentSourceFingerprint(LyricDocument doc)
+        {
+            if (doc == null || !doc.HasSyncedLines) return "";
+            if (!string.IsNullOrWhiteSpace(doc.SourceFingerprint))
+                return doc.SourceFingerprint;
+            return LyricsCacheStore.ComputeSourceFingerprint(doc);
+        }
+
+        internal static int ResolveSourceOffsetForDocument(LyricsCacheStore store, TrackIdentity track, LyricDocument doc, string sourceFingerprint)
+        {
+            if (store == null || track == null || string.IsNullOrEmpty(track.RuntimeKey)) return 0;
+            if (doc == null || !doc.HasSyncedLines || string.IsNullOrEmpty(sourceFingerprint)) return 0;
+            return store.GetTrackOffsetMs(track, sourceFingerprint);
         }
 
         void RebuildActiveRenderLines()
         {
+            Line.BumpGlobalMutationVersion();
             if (currentLyrics == null || !currentLyrics.HasSyncedLines)
             {
                 activeRenderLines = new List<Line>();
@@ -1312,6 +1575,103 @@ namespace Ahenk.App
             window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Success, Category = NotificationCategory.Theme, Message = "AHENK — Golden Constellation sahnesi açıldı." });
         }
 
+        internal static LyricDocument ApplyAlternativeSelectionCore(
+            TrackIdentity track,
+            LyricMatchResult alt,
+            LyricsCacheStore store,
+            ref CancellationTokenSource pendingCts,
+            ref long revision)
+        {
+            bool saved;
+            return ApplyAlternativeSelectionCore(track, alt, store, ref pendingCts, ref revision, out saved);
+        }
+
+        internal static LyricDocument ApplyAlternativeSelectionCore(
+            TrackIdentity track,
+            LyricMatchResult alt,
+            LyricsCacheStore store,
+            ref CancellationTokenSource pendingCts,
+            ref long revision,
+            out bool savedToDisk)
+        {
+            savedToDisk = false;
+            if (track == null || alt == null || alt.Candidate == null) return null;
+
+            // Cancel any pending automatic online lookup and bump generation so stale callbacks cannot overwrite user selection.
+            CancelLyricsRequest(ref pendingCts, ref revision);
+            revision++;
+
+            var doc = LyricsService.BuildDocumentFromCandidate(alt.Candidate, alt.Confidence);
+            doc.ProviderName = "LRCLIB · Manuel seçim";
+            doc.IsUserSelected = true;
+            doc.CandidateId = ((alt.Candidate.ArtistName ?? "") + "|" + (alt.Candidate.TrackName ?? "") + "|" + (alt.Candidate.AlbumName ?? "") + "|" + Math.Round(alt.Candidate.Duration).ToString(System.Globalization.CultureInfo.InvariantCulture)).Trim();
+            doc.SourceFingerprint = LyricsCacheStore.ComputeSourceFingerprint(doc);
+
+            if (store != null && doc.HasSyncedLines && !string.IsNullOrWhiteSpace(alt.Candidate.SyncedLyrics))
+            {
+                var meta = new UserSelectedLyricsRecord
+                {
+                    TrackKey = track.StableCacheKey(),
+                    Provider = doc.ProviderName,
+                    CandidateId = doc.CandidateId,
+                    SourceFingerprint = doc.SourceFingerprint,
+                    TimingFingerprint = LyricsCacheStore.ComputeTimingFingerprint(doc),
+                    SelectionOrigin = "ManualAlternative",
+                    UserSelected = true,
+                    TrackName = alt.Candidate.TrackName ?? "",
+                    ArtistName = alt.Candidate.ArtistName ?? "",
+                    AlbumName = alt.Candidate.AlbumName ?? ""
+                };
+                savedToDisk = store.SaveUserSelected(track, alt.Candidate.SyncedLyrics, meta);
+            }
+            return doc;
+        }
+
+        internal static bool ClearUserSelectedMatchCore(TrackIdentity track, LyricsCacheStore store)
+        {
+            if (track == null || store == null) return false;
+            return store.ClearUserSelected(track);
+        }
+
+        internal static UserSelectionClearStatus ClearUserSelectedMatchDetailed(TrackIdentity track, LyricsCacheStore store, out string errorDetail)
+        {
+            errorDetail = "";
+            if (track == null || store == null) return UserSelectionClearStatus.NotPresent;
+            return store.ClearUserSelectedDetailed(track, out errorDetail);
+        }
+
+        void ResetToAutoMatch()
+        {
+            if (string.IsNullOrEmpty(activeTrack.RuntimeKey)) return;
+            string errDetail;
+            var status = ClearUserSelectedMatchDetailed(activeTrack, cacheStore, out errDetail);
+            if (status == UserSelectionClearStatus.Failed || status == UserSelectionClearStatus.PartialFailure)
+            {
+                window.ShowNotification(new AppNotification
+                {
+                    Severity = NotificationSeverity.Error,
+                    Category = NotificationCategory.Lyrics,
+                    Message = status == UserSelectionClearStatus.PartialFailure
+                        ? "Manuel söz tercihi yalnızca kısmen temizlenebildi; kilitli dosyayı kapatıp tekrar deneyebilirsin."
+                        : "Manuel söz tercihi silinemedi; dosya kilitli veya erişim reddedildi. Tekrar deneyebilirsin.",
+                    Detail = errDetail
+                });
+                Draw();
+                return;
+            }
+            if (currentLyrics != null) currentLyrics.IsUserSelected = false;
+            ReloadSpotifyLyrics(true);
+            window.ShowNotification(new AppNotification
+            {
+                Severity = NotificationSeverity.Info,
+                Category = NotificationCategory.Lyrics,
+                Message = status == UserSelectionClearStatus.Cleared
+                    ? "Manuel söz seçimi temizlendi; otomatik eşleşmeye dönüldü."
+                    : "Otomatik söz eşleştirmesi yeniden başlatıldı."
+            });
+            Draw();
+        }
+
         void ApplyAlternativeMatch(LyricMatchResult alt)
         {
             if (alt == null || alt.Candidate == null || string.IsNullOrEmpty(activeTrack.RuntimeKey))
@@ -1322,12 +1682,19 @@ namespace Ahenk.App
                 return;
             }
 
-            var doc = LyricsService.BuildDocumentFromCandidate(alt.Candidate, alt.Confidence);
-            doc.ProviderName = "LRCLIB (Alternatif)";
+            bool savedToDisk;
+            var doc = ApplyAlternativeSelectionCore(activeTrack, alt, cacheStore, ref lyricsCts, ref lyricsRevision, out savedToDisk);
+            if (doc == null) return;
             SetLyricDocument(doc);
-            if (doc.HasSyncedLines && !string.IsNullOrWhiteSpace(alt.Candidate.SyncedLyrics))
-                cacheStore.SaveOnline(activeTrack, alt.Candidate.SyncedLyrics);
-            window.SetLyricsStatus(ClassifyLyricsDocument(doc, activeEstimatedWords), "Alternatif eşleşme uygulandı: " + alt.Candidate.ArtistName + " — " + alt.Candidate.TrackName, RecoveryAction.None);
+            if (savedToDisk)
+            {
+                window.SetLyricsStatus(ClassifyLyricsDocument(doc, activeEstimatedWords), "Alternatif eşleşme kaydedildi: " + alt.Candidate.ArtistName + " — " + alt.Candidate.TrackName, RecoveryAction.None);
+            }
+            else
+            {
+                window.SetLyricsStatus(ClassifyLyricsDocument(doc, activeEstimatedWords), "Alternatif eşleşme bu oturumda uygulandı (diske kaydedilemedi).", RecoveryAction.SelectLrc);
+                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Seçilen söz kaynağı bu oturumda uygulandı ancak diske kaydedilemedi." });
+            }
             Draw();
         }
 
@@ -1352,12 +1719,61 @@ namespace Ahenk.App
 
         internal static bool UseCachedLyrics(LyricDocument cached, bool refresh)
         {
-            return cached != null && (!refresh || cached.CacheKind == LyricCacheKind.Manual);
+            return cached != null && (!refresh || cached.CacheKind == LyricCacheKind.Manual || cached.IsUserSelected);
         }
 
         internal static bool PreserveSyncedLyrics(LyricDocument current, LyricDocument incoming)
         {
             return current != null && current.HasSyncedLines && (incoming == null || !incoming.HasSyncedLines);
+        }
+
+        internal static bool ShouldRejectAmbiguousOrLowConfidence(LyricDocument current, OnlineLyricsFetchResult fetched)
+        {
+            if (fetched == null) return false;
+            if (fetched.IsAmbiguous) return true;
+            // Empty verified no-match results carry Confidence == Rejected with TimingKind == None; let them flow to negative caching/Missing status.
+            if (fetched.Confidence == LyricMatchConfidence.Rejected
+                && fetched.Document != null
+                && fetched.Document.TimingKind != LyricTimingKind.None)
+                return true;
+            return false;
+        }
+
+        internal static bool ShouldRecordNegativeCache(OnlineLyricsFetchResult fetched)
+        {
+            if (fetched == null || fetched.NetworkError || fetched.IsAmbiguous) return false;
+            if (fetched.LastHttpStatusCode != 200 && fetched.LastHttpStatusCode != 404) return false;
+            return fetched.Document == null || fetched.Document.TimingKind == LyricTimingKind.None;
+        }
+
+        internal static LyricsStatusKind ResolveUnacceptedOnlineStatus(LyricDocument current, OnlineLyricsFetchResult fetched, out string message, out RecoveryAction recovery)
+        {
+            bool hasExisting = current != null && current.HasSyncedLines;
+            if (fetched != null && fetched.NetworkError)
+            {
+                message = hasExisting
+                    ? "Bağlantı kurulamadı. Mevcut sözler korunuyor."
+                    : "İnternet bağlantısı kurulamadı. Yeniden deneyebilir veya LRC seçebilirsin.";
+                recovery = RecoveryAction.RetryLookup | RecoveryAction.SelectLrc;
+                return LyricsStatusKind.NetworkError;
+            }
+            if (fetched != null && fetched.IsAmbiguous)
+            {
+                message = hasExisting
+                    ? "Birden fazla belirsiz şarkı sözü adayı bulundu; güvenilir eşleşme korundu."
+                    : "Birden fazla belirsiz şarkı sözü adayı bulundu; LRC seçebilir veya yeniden arayabilirsin.";
+                recovery = RecoveryAction.RetryLookup | RecoveryAction.SelectLrc;
+                return hasExisting ? LyricsStatusKind.Ready : LyricsStatusKind.Missing;
+            }
+            if (hasExisting)
+            {
+                message = "Yeni senkronlu eşleşme bulunamadı. Mevcut sözler korunuyor.";
+                recovery = RecoveryAction.None;
+                return LyricsStatusKind.Ready;
+            }
+            message = "Söz bulunamadı. LRC dosyası seçebilirsin.";
+            recovery = RecoveryAction.RetryLookup | RecoveryAction.SelectLrc;
+            return LyricsStatusKind.Missing;
         }
 
         async void ReloadSpotifyLyrics(bool refresh = false)
@@ -1380,8 +1796,9 @@ namespace Ahenk.App
                 return;
             }
 
-            lyricsCts = new CancellationTokenSource();
-            var ct = lyricsCts.Token;
+            var request = new CancellationTokenSource();
+            lyricsCts = request;
+            var ct = request.Token;
 
             try
             {
@@ -1391,6 +1808,9 @@ namespace Ahenk.App
                 lastLookupStep = "";
                 lastCandidatesChecked = 0;
                 lastCacheHit = false;
+                if (refresh)
+                    cacheStore.ClearNegativeCache(query);
+
                 var lookup = cacheStore.LoadWithDiagnostics(query);
                 lastManualStatus = lookup.ManualStatus;
                 if (lookup.Found && UseCachedLyrics(lookup.Document, refresh))
@@ -1406,6 +1826,17 @@ namespace Ahenk.App
                     window.SetLyricsStatus(ClassifyLyricsDocument(lookup.Document, activeEstimatedWords), msg, RecoveryAction.None, lastLyricsErrorDetail);
                     Draw();
                     return;
+                }
+
+                if (!refresh && cacheStore.IsNegativeCached(query))
+                {
+                    lastLookupStep = "Negatif Önbellek";
+                    if (lookup.ManualStatus == ManualCacheStatus.Missing)
+                    {
+                        window.SetLyricsStatus(LyricsStatusKind.Missing, "Bu parça için söz bulunamadı (önbellekten doğrulandı). LRC dosyası seçebilirsin.", RecoveryAction.RetryLookup | RecoveryAction.SelectLrc, lastLyricsErrorDetail);
+                        Draw();
+                        return;
+                    }
                 }
 
                 if (window.OnlineChecked)
@@ -1447,12 +1878,25 @@ namespace Ahenk.App
                         return;
                     }
 
-                    if (PreserveSyncedLyrics(currentLyrics, fetched == null ? null : fetched.Document))
+                    LyricDocument selectedDoc;
+                    UserSelectedLyricsRecord selectedMeta;
+                    if (cacheStore.TryLoadUserSelected(query, out selectedDoc, out selectedMeta))
                     {
-                        if (fetched != null && fetched.NetworkError)
-                            window.SetLyricsStatus(LyricsStatusKind.NetworkError, "Bağlantı kurulamadı. Mevcut sözler korunuyor.", RecoveryAction.RetryLookup | RecoveryAction.SelectLrc, lastLyricsErrorDetail);
-                        else
-                            window.SetLyricsStatus(LyricsStatusKind.Ready, "Yeni senkronlu eşleşme bulunamadı. Mevcut sözler korunuyor.", RecoveryAction.None);
+                        SetLyricDocument(selectedDoc);
+                        ApplyTypedDocumentStatus(selectedDoc, false, activeEstimatedWords);
+                        Draw();
+                        return;
+                    }
+
+                    if (PreserveSyncedLyrics(currentLyrics, fetched == null ? null : fetched.Document)
+                        || ShouldRejectAmbiguousOrLowConfidence(currentLyrics, fetched))
+                    {
+                        string statusMsg;
+                        RecoveryAction rec;
+                        LyricsStatusKind stKind = ResolveUnacceptedOnlineStatus(currentLyrics, fetched, out statusMsg, out rec);
+                        if (stKind == LyricsStatusKind.Missing && ShouldRecordNegativeCache(fetched))
+                            cacheStore.RecordVerifiedNoMatch(query);
+                        window.SetLyricsStatus(stKind, statusMsg, rec, lastLyricsErrorDetail);
                         Draw();
                         return;
                     }
@@ -1462,6 +1906,7 @@ namespace Ahenk.App
                         if (!transitionController.TryCommitLyrics(transitionToken, query.RuntimeKey)) return;
                         SetLyricDocument(fetched.Document);
                         if (fetched.Document.HasSyncedLines
+                            && !fetched.IsAmbiguous
                             && fetched.Confidence >= LyricMatchConfidence.Medium
                             && !string.IsNullOrWhiteSpace(fetched.RawSyncedContent))
                         {
@@ -1484,6 +1929,9 @@ namespace Ahenk.App
                         Draw();
                         return;
                     }
+
+                    if (ShouldRecordNegativeCache(fetched))
+                        cacheStore.RecordVerifiedNoMatch(query);
 
                     if (manualState == ManualCacheStatus.Invalid)
                     {
@@ -1516,12 +1964,10 @@ namespace Ahenk.App
             }
             finally
             {
-                if (lyricsRevision == token && lyricsCts != null && lyricsCts.Token == ct)
-                {
-                    lyricsCts.Dispose();
-                    lyricsCts = null;
-                    if (!closing) Draw();
-                }
+                bool ownsSlot = ReferenceEquals(lyricsCts, request);
+                if (ownsSlot) lyricsCts = null;
+                request.Dispose();
+                if (ownsSlot && !closing) Draw();
             }
         }
 
@@ -1563,6 +2009,123 @@ namespace Ahenk.App
             };
         }
 
+        void SetActiveCustomStory(LyricStoryDocument doc)
+        {
+            activeCustomStory = doc;
+            window.SetCustomStory(doc);
+            if (theater != null) theater.SetCustomStory(doc);
+            overlay.SetCustomStory(doc);
+            multiDisplay.SetCustomStory(doc);
+        }
+
+        void ApplyCustomStoryForCurrentTrack()
+        {
+            SetActiveCustomStory(null);
+            if (lighting == null || !string.Equals(lighting.CodeFlowStoryMode, "Custom", StringComparison.OrdinalIgnoreCase))
+                return;
+            string key = activeTrack != null ? (activeTrack.RuntimeKey ?? "") : "";
+            string path = null;
+            if (!string.IsNullOrEmpty(key) && lighting.CodeFlowCustomStoryPaths != null)
+                lighting.CodeFlowCustomStoryPaths.TryGetValue(key, out path);
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            var loaded = storyStore.LoadFromFile(path, key);
+            if (loaded.Success && loaded.Document != null)
+                SetActiveCustomStory(loaded.Document);
+            else if (!string.IsNullOrEmpty(loaded.ErrorMessage))
+                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = loaded.ErrorMessage });
+        }
+
+        void ImportStory()
+        {
+            if (activeTrack == null || string.IsNullOrEmpty(activeTrack.RuntimeKey))
+            {
+                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Önce hikayeyi bağlayacağınız bir parça açın." });
+                return;
+            }
+            string capturedKey = activeTrack.RuntimeKey;
+            long capturedGen = transitionController.CurrentGeneration;
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Code Flow Hikaye JSON Dosyası Seç", Filter = "Ahenk Hikaye JSON (*.json)|*.json" };
+            if (dlg.ShowDialog() != true) return;
+
+            string msg;
+            bool ok = TryCommitStoryImport(dlg.FileName, capturedKey, capturedGen, out msg);
+            window.ShowNotification(new AppNotification
+            {
+                Severity = ok ? NotificationSeverity.Success : NotificationSeverity.Warning,
+                Category = NotificationCategory.Lyrics,
+                Message = msg
+            });
+        }
+
+        internal static bool CanCommitStoryImport(string activeTrackKey, long currentGen, string capturedKey, long capturedGen)
+        {
+            return !string.IsNullOrEmpty(capturedKey)
+                && !string.IsNullOrEmpty(activeTrackKey)
+                && string.Equals(activeTrackKey, capturedKey, StringComparison.Ordinal)
+                && currentGen == capturedGen;
+        }
+
+        internal bool TryCommitStoryImport(string filePath, string capturedKey, long capturedGen, out string message)
+        {
+            message = "";
+            string curKey = activeTrack != null ? (activeTrack.RuntimeKey ?? "") : "";
+            if (!CanCommitStoryImport(curKey, transitionController.CurrentGeneration, capturedKey, capturedGen))
+            {
+                message = "Dosya seçimi sırasında parça değiştiği veya oturum kapandığı için hikaye içe aktarması iptal edildi.";
+                return false;
+            }
+
+            var res = storyStore.LoadFromFile(filePath, capturedKey);
+            if (!res.Success || res.Document == null)
+            {
+                message = "Hikaye yüklenemedi: " + res.ErrorMessage;
+                return false;
+            }
+
+            // Re-verify track identity & generation after disk IO before mutating track settings
+            curKey = activeTrack != null ? (activeTrack.RuntimeKey ?? "") : "";
+            if (!CanCommitStoryImport(curKey, transitionController.CurrentGeneration, capturedKey, capturedGen))
+            {
+                message = "Hikaye yüklenirken parça değiştiği için işlem iptal edildi.";
+                return false;
+            }
+
+            if (lighting.CodeFlowCustomStoryPaths == null)
+                lighting.CodeFlowCustomStoryPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            lighting.CodeFlowCustomStoryPaths[capturedKey] = Path.GetFullPath(filePath);
+            lighting.CodeFlowStoryMode = "Custom";
+            lighting.CodeFlowStoryEnabled = true;
+            SetActiveCustomStory(res.Document);
+            if (window != null) window.RefreshLightingUi(lighting, null);
+            ScheduleLightingSave();
+            Draw();
+            message = "Özel Code Flow hikayesi yüklendi (" + res.Document.Cues.Count + " olay).";
+            return true;
+        }
+
+        void RemoveStory()
+        {
+            string key = activeTrack != null ? (activeTrack.RuntimeKey ?? "") : "";
+            if (!string.IsNullOrEmpty(key) && lighting.CodeFlowCustomStoryPaths != null)
+                lighting.CodeFlowCustomStoryPaths.Remove(key);
+            lighting.CodeFlowStoryMode = "Automatic";
+            SetActiveCustomStory(null);
+            window.RefreshLightingUi(lighting, null);
+            ScheduleLightingSave();
+            Draw();
+            window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Success, Category = NotificationCategory.Lyrics, Message = "Özel hikaye kaldırıldı; otomatik Code Flow hikayesine dönüldü." });
+        }
+
+        void PreviewStory()
+        {
+            lighting.CodeFlowStoryEnabled = true;
+            SetLyricStyle(LyricStyleId.CodeFlow, true);
+            window.SelectNavPage(2);
+            ApplyCustomStoryForCurrentTrack();
+            Draw();
+        }
+
         void ImportLyrics()
         {
             if (!localAudio.IsActive && string.IsNullOrEmpty(spotify.Key))
@@ -1576,7 +2139,7 @@ namespace Ahenk.App
             string selectedPath = localAudio.LocalPath;
             bool wasLocal = localAudio.IsActive;
 
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Zaman damgalı sözler (*.lrc)|*.lrc" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Zaman damgalı sözler (*.lrc;*.ttml)|*.lrc;*.ttml" };
             if (dlg.ShowDialog() != true || selectedKey != spotify.Key || wasLocal != localAudio.IsActive || selectedPath != localAudio.LocalPath)
                 return;
 
@@ -1638,7 +2201,7 @@ namespace Ahenk.App
             if (beforeTapPreview.HasValue)
             {
                 trackOffsetMs = beforeTapPreview.Value;
-                window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+                RefreshAllOffsetDisplays();
             }
             ClearTaps("");
             Draw();
@@ -1696,7 +2259,7 @@ namespace Ahenk.App
                     if (!result.HasValue) { ClearTaps("Dokunuşlar tutarsız. Ayar değişmedi."); return; }
                     int previous = trackOffsetMs;
                     trackOffsetMs = result.Value;
-                    window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+                    RefreshAllOffsetDisplays();
                     ClearTaps(string.Format("Önizleme {0:+#;-#;0} ms · Kalıcı olması için “Bu şarkı için kaydet”e bas.", trackOffsetMs));
                     beforeTapPreview = previous;
                     Draw();
@@ -1715,48 +2278,186 @@ namespace Ahenk.App
         void ResetOffset(bool persistTrack)
         {
             ClearTaps("");
-            trackOffsetMs = 0;
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
-            if (persistTrack && !string.IsNullOrEmpty(activeTrack.RuntimeKey))
+            if (!persistTrack)
             {
-                if (!cacheStore.SetTrackOffsetMs(activeTrack, 0))
-                    window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Şarkıya özel zamanlama sıfırlandı ancak diske kaydedilemedi." });
+                trackOffsetMs = 0;
+                RefreshAllOffsetDisplays();
+                return;
             }
+            string message;
+            var res = TryResetTrayTrackOffset(cacheStore, activeTrack, activeSourceFingerprint, "", ref trackOffsetMs, out message);
+            if (res == TrayOffsetResult.Rejected || res == TrayOffsetResult.AppliedSessionOnly)
+            {
+                if (!string.IsNullOrEmpty(message))
+                    window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+            }
+            RefreshAllOffsetDisplays();
+        }
+
+        internal static TrayOffsetResult TrySaveTrackOffsetExplicit(
+            LyricsCacheStore store,
+            TrackIdentity currentTrack,
+            string sourceFingerprint,
+            int currentTrackOffsetMs,
+            out string statusMessage)
+        {
+            statusMessage = "";
+            if (currentTrack == null || string.IsNullOrWhiteSpace(currentTrack.RuntimeKey))
+            {
+                statusMessage = "Kaydetmek için önce bir parça çalın veya demo açın.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (string.IsNullOrWhiteSpace(sourceFingerprint))
+            {
+                statusMessage = "Senkronizasyon için zamanlı sözler gerekli.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (store != null && !store.SetTrackOffsetMs(currentTrack, currentTrackOffsetMs, sourceFingerprint))
+            {
+                statusMessage = "Zaman ayarı bu oturumda uygulandı ancak kaydedilemedi.";
+                return TrayOffsetResult.AppliedSessionOnly;
+            }
+            return TrayOffsetResult.AppliedAndSaved;
         }
 
         void SaveTrackOffsetExplicit()
         {
-            if (string.IsNullOrEmpty(activeTrack.RuntimeKey))
-            {
-                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Kaydetmek için önce bir parça çalın veya demo açın." });
-                return;
-            }
-            if (cacheStore.SetTrackOffsetMs(activeTrack, trackOffsetMs))
+            string message;
+            var res = TrySaveTrackOffsetExplicit(cacheStore, activeTrack, activeSourceFingerprint, trackOffsetMs, out message);
+            if (res == TrayOffsetResult.AppliedAndSaved)
             {
                 ClearTaps("");
                 window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Success, Category = NotificationCategory.Lyrics, Message = string.Format("Bu şarkıya özel zamanlama kaydedildi ({0:+#;-#;0} ms).", trackOffsetMs) });
             }
-            else
-                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Şarkıya özel zamanlama bu oturumda uygulandı ancak diske kaydedilemedi." });
+            else if (!string.IsNullOrEmpty(message))
+            {
+                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+            }
+        }
+
+        int CurrentDeviceOffsetMs()
+        {
+            string devId = audioService != null ? audioService.ActiveOutputDeviceId : "default";
+            return lighting != null ? lighting.GetDeviceOffsetMs(devId) : 0;
+        }
+
+        internal enum TrayOffsetResult
+        {
+            AppliedAndSaved,
+            AppliedSessionOnly,
+            Rejected
+        }
+
+        internal static TrayOffsetResult TryApplyTrayTrackOffset(
+            LyricsCacheStore store,
+            TrackIdentity currentTrack,
+            string sourceFingerprint,
+            string trayBoundTrackKey,
+            ref int currentTrackOffsetMs,
+            int delta,
+            out string statusMessage)
+        {
+            statusMessage = "";
+            if (currentTrack == null || string.IsNullOrWhiteSpace(currentTrack.RuntimeKey))
+            {
+                statusMessage = "Aktif şarkı kimliği doğrulanmadığı için kalibrasyon uygulanmadı.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (string.IsNullOrWhiteSpace(sourceFingerprint))
+            {
+                statusMessage = "Senkronizasyon için zamanlı sözler gerekli.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (!string.IsNullOrWhiteSpace(trayBoundTrackKey)
+                && !string.Equals(trayBoundTrackKey, currentTrack.RuntimeKey, StringComparison.OrdinalIgnoreCase))
+            {
+                statusMessage = "Şarkı değiştiği için eski senkron isteği yoksayıldı.";
+                return TrayOffsetResult.Rejected;
+            }
+            currentTrackOffsetMs = Math.Max(-5000, Math.Min(5000, currentTrackOffsetMs + delta));
+            if (store != null && !store.SetTrackOffsetMs(currentTrack, currentTrackOffsetMs, sourceFingerprint))
+            {
+                statusMessage = "Zaman ayarı bu oturumda uygulandı ancak kaydedilemedi.";
+                return TrayOffsetResult.AppliedSessionOnly;
+            }
+            return TrayOffsetResult.AppliedAndSaved;
+        }
+
+        internal static TrayOffsetResult TryResetTrayTrackOffset(
+            LyricsCacheStore store,
+            TrackIdentity currentTrack,
+            string sourceFingerprint,
+            string trayBoundTrackKey,
+            ref int currentTrackOffsetMs,
+            out string statusMessage)
+        {
+            statusMessage = "";
+            if (currentTrack == null || string.IsNullOrWhiteSpace(currentTrack.RuntimeKey))
+            {
+                statusMessage = "Aktif şarkı kimliği doğrulanmadığı için sıfırlama uygulanmadı.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (string.IsNullOrWhiteSpace(sourceFingerprint))
+            {
+                statusMessage = "Senkronizasyon için zamanlı sözler gerekli.";
+                return TrayOffsetResult.Rejected;
+            }
+            if (!string.IsNullOrWhiteSpace(trayBoundTrackKey)
+                && !string.Equals(trayBoundTrackKey, currentTrack.RuntimeKey, StringComparison.OrdinalIgnoreCase))
+            {
+                statusMessage = "Şarkı değiştiği için eski sıfırlama isteği yoksayıldı.";
+                return TrayOffsetResult.Rejected;
+            }
+            currentTrackOffsetMs = 0;
+            if (store != null && !store.SetTrackOffsetMs(currentTrack, 0, sourceFingerprint))
+            {
+                statusMessage = "Zaman ayarı bu oturumda sıfırlandı ancak kaydedilemedi.";
+                return TrayOffsetResult.AppliedSessionOnly;
+            }
+            return TrayOffsetResult.AppliedAndSaved;
+        }
+
+        void RefreshAllOffsetDisplays()
+        {
+            int devOff = CurrentDeviceOffsetMs();
+            bool hasTrack = activeTrack != null && !string.IsNullOrWhiteSpace(activeTrack.RuntimeKey);
+            bool hasVerifiedFp = hasTrack && !string.IsNullOrWhiteSpace(activeSourceFingerprint);
+            string reason = !hasTrack
+                ? "Aktif şarkı bekleniyor."
+                : (currentLyrics != null && !currentLyrics.HasSyncedLines
+                    ? "Senkronizasyon için zamanlı sözler gerekli."
+                    : "Şarkı sözleri yükleniyor.");
+            window.SetTrackCalibrationAvailability(hasVerifiedFp, reason);
+            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, devOff, trackOffsetMs);
+            if (trayFlyout != null)
+            {
+                trayFlyout.SetOffsetAvailability(hasVerifiedFp, reason);
+                if (hasVerifiedFp)
+                    trayFlyout.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, devOff, trackOffsetMs, activeTrack.RuntimeKey);
+            }
         }
 
         void ChangeOffset(int delta)
         {
             ClearTaps("");
-            trackOffsetMs = Math.Max(-5000, Math.Min(5000, trackOffsetMs + delta));
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
-            if (!string.IsNullOrEmpty(activeTrack.RuntimeKey))
+            string message;
+            var res = TryApplyTrayTrackOffset(cacheStore, activeTrack, activeSourceFingerprint, "", ref trackOffsetMs, delta, out message);
+            if (res == TrayOffsetResult.Rejected)
             {
-                if (!cacheStore.SetTrackOffsetMs(activeTrack, trackOffsetMs))
-                    window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = "Şarkıya özel zamanlama bu oturumda uygulandı ancak diske kaydedilemedi." });
+                if (!string.IsNullOrEmpty(message))
+                    window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+                return;
             }
+            if (res == TrayOffsetResult.AppliedSessionOnly && !string.IsNullOrEmpty(message))
+                window.ShowNotification(new AppNotification { Severity = NotificationSeverity.Warning, Category = NotificationCategory.Lyrics, Message = message });
+            RefreshAllOffsetDisplays();
         }
 
         void ResetGlobalOffset()
         {
             CancelTapPreview();
             lighting.GlobalLyricOffsetMs = 0;
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+            RefreshAllOffsetDisplays();
             ScheduleLightingSave();
         }
 
@@ -1764,7 +2465,26 @@ namespace Ahenk.App
         {
             CancelTapPreview();
             lighting.GlobalLyricOffsetMs = Math.Max(-5000, Math.Min(5000, lighting.GlobalLyricOffsetMs + delta));
-            window.SetOffsetBreakdown(lighting.GlobalLyricOffsetMs, trackOffsetMs);
+            RefreshAllOffsetDisplays();
+            ScheduleLightingSave();
+        }
+
+        void ResetDeviceOffset()
+        {
+            CancelTapPreview();
+            string devId = audioService != null ? audioService.ActiveOutputDeviceId : "default";
+            lighting.SetDeviceOffsetMs(devId, 0);
+            RefreshAllOffsetDisplays();
+            ScheduleLightingSave();
+        }
+
+        void ChangeDeviceOffset(int delta)
+        {
+            CancelTapPreview();
+            string devId = audioService != null ? audioService.ActiveOutputDeviceId : "default";
+            int cur = lighting.GetDeviceOffsetMs(devId);
+            lighting.SetDeviceOffsetMs(devId, cur + delta);
+            RefreshAllOffsetDisplays();
             ScheduleLightingSave();
         }
 
@@ -1893,6 +2613,8 @@ namespace Ahenk.App
                 previewVisible,
                 window.IsVisible,
                 overlay.GetActiveDeviceKeys());
+            if (active && window.LightsChecked && multiDisplay.IsActive && lighting.SurroundLightPattern == "AlternatingBeat"
+                && !lighting.ReducedMotion && lighting.MotionIntensity > 0) needAudio = true;
             audioService.SetCaptureDemand(needAudio, isLocal, lighting.Sensitivity / 100.0);
 
             if (needAudio)
@@ -1937,7 +2659,8 @@ namespace Ahenk.App
             UpdateRenderingSubscription(needContinuous || multiDisplay.NeedsTransitionFrame);
             window.UpdateAuroraBackground(reusableAudioFrame.Energy, dt, lighting.ReducedMotion);
 
-            double lyricTime = position + (lighting.GlobalLyricOffsetMs + trackOffsetMs) / 1000.0;
+            int totalOffsetMs = lighting.GlobalLyricOffsetMs + CurrentDeviceOffsetMs() + trackOffsetMs;
+            double lyricTime = position + totalOffsetMs / 1000.0;
             int idx = LrcParser.IndexAt(activeRenderLines, lyricTime);
             var current = idx < 0 ? null : activeRenderLines[idx];
 
@@ -1950,6 +2673,8 @@ namespace Ahenk.App
                 : (string.IsNullOrEmpty(spotify.Key) ? "SPOTIFY  /  BEKLEMEDE" : (active ? "SPOTIFY  /  ÇALIYOR" : "SPOTIFY  /  DURAKLATILDI"));
             reusableSnapshot.ProviderBadge = isLocal ? (localAudio.IsDemo ? "AHENK DEMO" : "YEREL SES") : "SPOTIFY";
             reusableSnapshot.Position = position;
+            reusableSnapshot.ReportedPosition = isLocal ? position : spotify.Clock.LastReportedPosition;
+            reusableSnapshot.FrameId++;
             reusableSnapshot.Duration = duration;
             reusableSnapshot.IsPlaying = active;
             reusableSnapshot.IsDemo = isLocal && localAudio.IsDemo;
@@ -1959,6 +2684,15 @@ namespace Ahenk.App
             reusableSnapshot.CanSkipPrevious = !isLocal && spotify.CanSkipPrevious;
             reusableSnapshot.CanSkipNext = !isLocal && spotify.CanSkipNext;
             reusableSnapshot.Cover = window.CurrentCover;
+            reusableSnapshot.EffectiveLyricTime = lyricTime;
+            reusableSnapshot.AnimationTime = sharedClock.Elapsed.TotalSeconds;
+            reusableSnapshot.TrackGeneration = transitionController.CurrentGeneration;
+            reusableSnapshot.SeekGeneration = seekGeneration;
+            reusableSnapshot.PlaybackRate = isLocal ? 1.0 : spotify.Clock.Rate;
+            reusableSnapshot.TimingConfidence = isLocal ? 1.0 : spotify.Clock.TimingConfidence;
+            reusableSnapshot.ObservationAgeMs = isLocal ? 0 : spotify.Clock.LastObservationAgeMs;
+            reusableSnapshot.ClockDriftMs = isLocal ? 0 : spotify.Clock.LastDriftMs;
+            reusableSnapshot.AppliedCorrectionMs = isLocal ? 0 : spotify.Clock.LastAppliedCorrectionMs;
 
             if (theater != null)
             {
@@ -2002,12 +2736,14 @@ namespace Ahenk.App
             double previewIntensity = window.LightsChecked
                 ? (active ? lightState.Intensity : lighting.Brightness / 100.0 * 0.45)
                 : 0;
-            window.SetTimelineLyrics(activeRenderLines, lighting.GlobalLyricOffsetMs + trackOffsetMs);
+            window.SetTimelineLyrics(activeRenderLines, totalOffsetMs);
             window.RenderFrame(reusableSnapshot, current, lyricTime, previewIntensity, LrcParser.IntroRemaining(activeRenderLines, lyricTime));
             window.ApplyLightState(lightState);
 
             if (miniPlayer != null && miniPlayer.IsVisible)
                 miniPlayer.UpdateState(reusableSnapshot, lighting, lightState.Primary);
+            if (trayFlyout != null && trayFlyout.IsVisible)
+                trayFlyout.UpdateLiveTrackState(reusableSnapshot);
 
             if (multiDisplay.IsActive)
             {
@@ -2069,7 +2805,8 @@ namespace Ahenk.App
                 if (currentLyrics.MatchConfidence == LyricMatchConfidence.High) confLabel = "Yüksek";
                 else if (currentLyrics.MatchConfidence == LyricMatchConfidence.Medium) confLabel = "Orta";
                 else if (currentLyrics.MatchConfidence == LyricMatchConfidence.Low) confLabel = "Düşük";
-                else confLabel = "Manuel / Yerel";
+                else confLabel = currentLyrics.CacheKind == LyricCacheKind.Online
+                    ? "Önbellek (güven kaydı yok)" : "Manuel / Yerel";
             }
 
             string cacheKindLabel = "";
@@ -2096,7 +2833,19 @@ namespace Ahenk.App
                 EstimatedActive = activeEstimatedWords,
                 ManualStatusLabel = manualStateLabel,
                 GlobalOffsetMs = lighting.GlobalLyricOffsetMs,
+                DeviceOffsetMs = CurrentDeviceOffsetMs(),
                 TrackOffsetMs = trackOffsetMs,
+                TrackGeneration = snap.TrackGeneration,
+                ReportedMediaPositionSec = snap.ReportedPosition,
+                EstimatedMediaPositionSec = snap.Position,
+                ObservationAgeMs = snap.ObservationAgeMs,
+                ClockDriftMs = snap.ClockDriftMs,
+                AppliedCorrectionMs = snap.AppliedCorrectionMs,
+                EffectiveLyricTimeSec = snap.EffectiveLyricTime,
+                WordProgress = currentLyrics != null && lineIndex >= 0 && lineIndex < activeRenderLines.Count && wordIndex >= 0 && activeRenderLines[lineIndex].Words != null && wordIndex < activeRenderLines[lineIndex].Words.Length
+                    ? Math.Max(0, Math.Min(1, (snap.EffectiveLyricTime - activeRenderLines[lineIndex].Words[wordIndex].At) / Math.Max(0.05, (double.IsInfinity(activeRenderLines[lineIndex].Words[wordIndex].End) ? activeRenderLines[lineIndex].Words[wordIndex].At + 0.6 : activeRenderLines[lineIndex].Words[wordIndex].End) - activeRenderLines[lineIndex].Words[wordIndex].At)))
+                    : 0,
+                DisplayRole = string.IsNullOrEmpty(lighting.DualChoreographyMode) ? "Primary" : lighting.DualChoreographyMode,
                 TechnicalErrorDetail = string.IsNullOrWhiteSpace(lastLyricsErrorDetail) && currentLyrics != null ? currentLyrics.LastErrorDetail : lastLyricsErrorDetail,
                 HttpStatusCode = lastHttpStatusCode,
                 LookupStatus = lastLookupStep,

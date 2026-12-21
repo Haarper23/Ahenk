@@ -11,6 +11,29 @@ namespace Ahenk.Tests
             TestPauseResumeAndSeek();
             TestTrackChangeRepeatAndStaleGeneration();
             TestDriftCorrectionAndOffsets();
+            TestNegativeCorrection();
+        }
+
+        static void TestNegativeCorrection()
+        {
+            foreach (double speed in new[] { 0.5, 1.0, 2.0 })
+            {
+                double t = 0;
+                var clock = new PlaybackClock(delegate { return t; });
+                var utc = DateTime.UtcNow;
+                clock.SyncExternal(1, 10, utc, utc, true, speed, 180);
+                clock.SyncExternal(1, 9.6, utc, utc, true, speed, 180);
+                double previous = clock.GetPosition(), worst = 0;
+                for (int i = 1; i <= 600; i++)
+                {
+                    t = i / 60.0;
+                    double current = clock.GetPosition();
+                    worst = Math.Min(worst, current - previous);
+                    previous = current;
+                }
+                Assert.Near(worst, 0, 1e-8, "Negative correction never rewinds at " + speed);
+                Assert.Near(previous, 9.6 + t * speed, 0.002, "Correction converges at " + speed);
+            }
         }
 
         static void TestLongSimulations()

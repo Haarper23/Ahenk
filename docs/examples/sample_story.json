@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "trackKey": "",
+  "cues": [
+    {
+      "time": 0.8,
+      "duration": 2.6,
+      "eventType": "MemoryScan",
+      "title": "Ahenk · Kıyıda",
+      "subtitle": "Senkronlu şarkı hikayesi hazır"
+    },
+    {
+      "time": 4.2,
+      "duration": 3.0,
+      "eventType": "Annotation",
+      "title": "Sabah Işığı",
+      "subtitle": "Vokal giriş cümlesi"
+    },
+    {
+      "time": 8.0,
+      "duration": 3.2,
+      "eventType": "Waveform",
+      "title": "Akustik Geçiş",
+      "subtitle": "Bas ve ritim yükseliyor"
+    },
+    {
+      "time": 11.8,
+      "duration": 3.2,
+      "eventType": "RepeatCounter",
+      "title": "Nakarat Motifi",
+      "subtitle": "Ana tema vurgusu",
+      "repeatCount": 2
+    },
+    {
+      "time": 15.5,
+      "duration": 2.5,
+      "eventType": "Notification",
+      "title": "Dinamik Doruk",
+      "subtitle": "Son bölüm akışı"
+    }
+  ]
+}

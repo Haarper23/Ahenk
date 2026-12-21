@@ -65,6 +65,11 @@ namespace Ahenk.Services.Displays
         public bool EdgeRight { get; set; }
         public double AmbientPhaseOffset { get; set; }
         public string AssignedRole { get; set; }
+        public bool DualLight { get; set; }
+        public Size OriginalLightWorld { get; set; }
+        public bool SharedContour { get { return DualLight || AssignedRole == "Panorama"; } }
+        public int RelayIndex { get; set; }
+        public int RelayCount { get; set; }
     }
 
     internal sealed class DisplayTopology

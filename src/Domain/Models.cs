@@ -33,7 +33,11 @@ namespace Ahenk.Domain
         Minimal,
         VelvetFlow,
         PrismFocus,
-        HorizonStories
+        HorizonStories,
+        Messenger,
+        CodeFlow,
+        KineticType,
+        Editorial
     }
 
     internal enum FullscreenPresentationMode
@@ -56,10 +60,11 @@ namespace Ahenk.Domain
 
     internal enum LyricMatchConfidence
     {
-        Rejected,
-        Low,
-        Medium,
-        High
+        Rejected = 0,
+        Ambiguous = 1,
+        Low = 2,
+        Medium = 3,
+        High = 4
     }
 
     internal enum AudioSourceType
@@ -102,11 +107,24 @@ namespace Ahenk.Domain
 
     internal sealed class Word
     {
-        public double At { get; set; }
-        public double End { get; set; }
-        public bool HasExplicitEnd { get; set; }
-        public bool IsEstimated { get; set; }
-        public string Text { get; set; }
+        double at;
+        double end;
+        bool hasExplicitEnd;
+        bool isEstimated;
+        string text;
+        internal Line OwnerLine;
+
+        void NotifyMutated()
+        {
+            if (OwnerLine != null) OwnerLine.BumpContentVersion();
+            else Line.BumpGlobalMutationVersion();
+        }
+
+        public double At { get { return at; } set { if (at != value) { at = value; NotifyMutated(); } } }
+        public double End { get { return end; } set { if (end != value) { end = value; NotifyMutated(); } } }
+        public bool HasExplicitEnd { get { return hasExplicitEnd; } set { if (hasExplicitEnd != value) { hasExplicitEnd = value; NotifyMutated(); } } }
+        public bool IsEstimated { get { return isEstimated; } set { if (isEstimated != value) { isEstimated = value; NotifyMutated(); } } }
+        public string Text { get { return text; } set { if (!string.Equals(text, value, StringComparison.Ordinal)) { text = value; NotifyMutated(); } } }
 
         // Estimated release bounds drive rendering without claiming a source timestamp.
         public bool HasPlaybackEnd
@@ -116,19 +134,55 @@ namespace Ahenk.Domain
 
         public Word()
         {
-            End = double.PositiveInfinity;
+            end = double.PositiveInfinity;
         }
     }
 
     internal sealed class Line
     {
-        public double At { get; set; }
-        public string Text { get; set; }
-        public double End { get; set; }
-        public bool HasExplicitEnd { get; set; }
-        public bool IsSilenceMarker { get; set; }
-        public LyricTimingKind TimingKind { get; set; }
-        public Word[] Words { get; set; }
+        static long globalMutationVersion = 1;
+        internal static long GlobalMutationVersion { get { return System.Threading.Interlocked.Read(ref globalMutationVersion); } }
+        internal static void BumpGlobalMutationVersion() { System.Threading.Interlocked.Increment(ref globalMutationVersion); }
+
+        long contentVersion = 1;
+        internal long ContentVersion { get { return System.Threading.Interlocked.Read(ref contentVersion); } }
+        internal void BumpContentVersion()
+        {
+            System.Threading.Interlocked.Increment(ref contentVersion);
+            BumpGlobalMutationVersion();
+        }
+
+        double at;
+        string text;
+        double end;
+        bool hasExplicitEnd;
+        bool isSilenceMarker;
+        LyricTimingKind timingKind;
+        Word[] words;
+
+        public double At { get { return at; } set { if (at != value) { at = value; BumpContentVersion(); } } }
+        public string Text { get { return text; } set { if (!string.Equals(text, value, StringComparison.Ordinal)) { text = value; BumpContentVersion(); } } }
+        public double End { get { return end; } set { if (end != value) { end = value; BumpContentVersion(); } } }
+        public bool HasExplicitEnd { get { return hasExplicitEnd; } set { if (hasExplicitEnd != value) { hasExplicitEnd = value; BumpContentVersion(); } } }
+        public bool IsSilenceMarker { get { return isSilenceMarker; } set { if (isSilenceMarker != value) { isSilenceMarker = value; BumpContentVersion(); } } }
+        public LyricTimingKind TimingKind { get { return timingKind; } set { if (timingKind != value) { timingKind = value; BumpContentVersion(); } } }
+        public Word[] Words
+        {
+            get { return words; }
+            set
+            {
+                if (!ReferenceEquals(words, value))
+                {
+                    words = value;
+                    if (words != null)
+                    {
+                        for (int i = 0; i < words.Length; i++)
+                            if (words[i] != null) words[i].OwnerLine = this;
+                    }
+                    BumpContentVersion();
+                }
+            }
+        }
 
         public bool HasWordTiming { get { return Words != null && Words.Length > 0; } }
 
@@ -169,6 +223,10 @@ namespace Ahenk.Domain
         public string ProviderName { get; set; }
         public string LastErrorDetail { get; set; }
         public bool IsFromCache { get; set; }
+        public bool IsUserSelected { get; set; }
+        public string SourceFingerprint { get; set; }
+        public string CandidateId { get; set; }
+        public long Revision { get; set; }
 
         public bool HasSyncedLines
         {
@@ -192,6 +250,8 @@ namespace Ahenk.Domain
             SourceLabel = "";
             ProviderName = "";
             LastErrorDetail = "";
+            SourceFingerprint = "";
+            CandidateId = "";
         }
 
         public string TimingSummaryLabel(bool estimatedActive)
@@ -224,6 +284,11 @@ namespace Ahenk.Domain
         public long LocalFileLastWriteTicks { get; set; }
         public string VersionTag { get; set; }
         public string RuntimeKey { get; set; }
+        public string SourceId { get; set; }
+        public string NormalizedTitle { get; set; }
+        public string PrimaryArtist { get; set; }
+        public string VersionTags { get; set; }
+        public long Revision { get; set; }
 
         public TrackIdentity()
         {
@@ -234,6 +299,10 @@ namespace Ahenk.Domain
             LocalFilePath = "";
             VersionTag = "";
             RuntimeKey = "";
+            SourceId = "";
+            NormalizedTitle = "";
+            PrimaryArtist = "";
+            VersionTags = "";
         }
 
         public string StableCacheKey()
@@ -294,6 +363,7 @@ namespace Ahenk.Domain
         public string SourceLabel { get; set; }
         public string ProviderBadge { get; set; }
         public double Position { get; set; }
+        public double ReportedPosition { get; set; }
         public double Duration { get; set; }
         public bool IsPlaying { get; set; }
         public bool IsDemo { get; set; }
@@ -303,6 +373,16 @@ namespace Ahenk.Domain
         public bool CanSkipPrevious { get; set; }
         public bool CanSkipNext { get; set; }
         public ImageSource Cover { get; set; }
+        public long FrameId { get; set; }
+        public double EffectiveLyricTime { get; set; }
+        public double AnimationTime { get; set; }
+        public double PlaybackRate { get; set; }
+        public long TrackGeneration { get; set; }
+        public long SeekGeneration { get; set; }
+        public double TimingConfidence { get; set; }
+        public double ObservationAgeMs { get; set; }
+        public double ClockDriftMs { get; set; }
+        public double AppliedCorrectionMs { get; set; }
 
         public PlaybackSnapshot()
         {
@@ -312,6 +392,8 @@ namespace Ahenk.Domain
             Album = "";
             SourceLabel = "SPOTIFY  /  BEKLEMEDE";
             ProviderBadge = "SPOTIFY";
+            PlaybackRate = 1.0;
+            TimingConfidence = 1.0;
         }
     }
 }

@@ -1,0 +1,9 @@
+# AHENK — Phase 9.7.7 Bilinen Kısıtlar
+
+1. **Canlı Spotify Doğrulaması (`NOT VERIFIED`):** Kullanıcı izni olmadan aktif Spotify oynatımı, tam ekran pencere veya ses kaydı açılmadı. Vokal-harf senkronizasyonu, canlı pause/resume, seek ve şarkı değişimi canlı ortamda ayrıca doğrulanmalıdır.
+2. **Fiziksel Çoklu Monitör Performansı (`NOT VERIFIED`):** Tek, çift ve üçlü monitör rolleri (`Primary Left/Center/Right`, `CompanionDisplay`) gerçek `DisplayTopology` + `DualPerspective` üretim hattı ile simülasyonda doğrulandı; fiziksel 1080p/1440p/4K/60–180 Hz monitörlerde DWM GPU kare süresi ölçülmedi.
+3. **Instagram Referans Videoları (`NOT DIRECTLY PLAYED`):** `Dgqr_IluXtI`, `DhBU9j6h99F`, `DhBkCbXh3OZ` URL'leri tarayıcı oturumunda doğrudan oynatılmadı; yalnızca görev metninde verilen doğrulanmış inceleme bulguları referans alındı.
+4. **MP4 Kodlayıcı Eksikliği:** Ortamda `ffmpeg` ikilisi kurulu değildir ve izin olmadan yeni paket yüklenmediği için çıktılar `1920x1080` PNG anahtar kareleri, yoğun PNG dizileri (`seq_00..07`), `1280x720 @ 30 FPS` / `960x540 @ 30 FPS` GIF ve 62 saniyelik 3 bölümlü GIF + `preview.gif` olarak üretildi.
+5. **Yazılım Rasterleştirme Sınırı:** `PHASE977_BENCH` ve `PHASE975_BENCH` sonuçları CPU tabanlı WPF `RenderTargetBitmap` ölçümleridir; özellikle `Aurora` arka planı açıkken `4K` yazılım süresi `~110 ms` görünür. Gerçek GPU/DWM FPS ayrı donanım testi gerektirir.
+6. **Kural Tabanlı Doğal Dil Sınırları:** Dış LLM/AI API'si kullanılmadan deterministik `RuleBasedSemanticProvider` çalışır; karmaşık devrik veya mecazlı mısralarda sözdizimi kalıbı kelime sırasını koruyarak genel metot/değişken/string şablonlarına düşer.
+7. **256 Renk GIF Gradyan Sınırlaması:** Non-dithered 15-bit LUT ile disk boyutu `~6.6x` küçültüldü; çok koyu Aurora radial gradyanlarında hafif posterizasyon GIF formatına özgüdür (`1920x1080` PNG karelerinde tam 32-bit renk derinliği korunmuştur).

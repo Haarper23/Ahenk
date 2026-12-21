@@ -4,15 +4,16 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Ahenk")]
 [assembly: AssemblyProduct("Ahenk")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyVersion("10.0.0.4")]
+[assembly: AssemblyFileVersion("10.0.0.4")]
+[assembly: AssemblyInformationalVersion("10.0.0-rc.2")]
 
 namespace Ahenk.App
 {
     internal static class AppVersionInfo
     {
-        public const string Version = "0.5.0";
-        public const string PhaseTag = "Phase 5.0";
+        public const string Version = "10.0.0-rc.2";
+        public const string PhaseTag = "Phase 10.0 RC2";
         public static readonly string BuildId = ComputeBuildId();
 
         public static string ExecutablePath
@@ -33,7 +34,7 @@ namespace Ahenk.App
                     return File.GetLastWriteTime(loc).ToString("yyyyMMdd-HHmmss");
             }
             catch (Exception) { }
-            return "0.5.0-dev";
+            return Version + "-dev";
         }
     }
 }

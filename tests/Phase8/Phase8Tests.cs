@@ -9,6 +9,9 @@ using System.Windows.Media.Imaging;
 using Ahenk.App;
 using Ahenk.Domain;
 using Ahenk.Services.Audio;
+using Ahenk.Services.Media;
+using System.Threading;
+using System.Threading.Tasks;
 using Ahenk.Services.Displays;
 using Ahenk.Services.Lighting;
 using Ahenk.Services.Lyrics;
@@ -23,6 +26,8 @@ namespace Ahenk.Tests
     {
         public static void RunAll()
         {
+            TestCoverTransitions();
+            RunPhase85Regressions();
             RunContinuousLyricTimingHarness801();
             RunLightingContinuitySuite802();
             RunUnsavedManualLyricRecoveryTests803();
@@ -32,21 +37,155 @@ namespace Ahenk.Tests
             RunPhase8MultiDisplaySceneAndStressTests();
         }
 
-        // 8.0.1 — Continuous Lyric Timing Harness: 15 styles × 9 FPS + 10s/60s/180s + 5s pause + hitches + seeks + error percentiles
-        static void RunContinuousLyricTimingHarness801()
+        static void TestCoverTransitions()
+        {
+            var jacket = new JacketTransition();
+            var cover = new Image();
+            var host = new Grid();
+            host.Children.Add(jacket.Outgoing);
+            host.Children.Add(cover);
+            var window = new Window { Left = -32000, Top = -32000, Width = 120, Height = 120,
+                ShowActivated = false, ShowInTaskbar = false, Content = host };
+            var a = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 255, 0, 0, 255 }, 4);
+            var b = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 255, 255 }, 4);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                foreach (string style in TrackTransitionController.AllTransitionStyles)
+                {
+                    jacket.Set(cover, a, true);
+                    jacket.Set(cover, null, false, style);
+                    jacket.Set(cover, b, false, style);
+                    Assert.That(cover.Source == b, "New art immediately owns image: " + style);
+                    if (SystemParameters.ClientAreaAnimation)
+                    {
+                        Assert.That(jacket.Outgoing.Source == a, "Pending thumbnail keeps retiring cover: " + style);
+                        Assert.That((cover.OpacityMask != null) == (style == "LightSweep"), "Sweep mask ownership: " + style);
+                        Assert.That((cover.RenderTransform is ScaleTransform) ==
+                            (style == "Automatic" || style == "DepthShift" || style == "VelvetFade"), "Scale policy: " + style);
+                    }
+                    jacket.Set(cover, a, true);
+                    Assert.That(jacket.Outgoing.Source == null && cover.OpacityMask == null && cover.Opacity == 1
+                        && cover.RenderTransform.Value.IsIdentity, "Reduced motion clears interrupted animation: " + style);
+                }
+                jacket.Set(cover, b, false, "LightSweep");
+                jacket.Set(cover, a, false, "DepthShift");
+                jacket.Set(cover, b, false, "LightSweep");
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(850) };
+                timer.Tick += delegate { timer.Stop(); frame.Continue = false; };
+                timer.Start();
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                Assert.That(cover.Source == b && jacket.Outgoing.Source == null && cover.OpacityMask == null
+                    && cover.Opacity == 1, "Rapid cover changes leave only last image after callbacks");
+            }
+            finally { window.Close(); }
+        }
+
+        static void RunPhase85Regressions()
+        {
+            var service = new LyricsService();
+            var query = new TrackIdentity { Artist = "Örnek", Title = "Deneme", DurationSeconds = 180 };
+            string rows = @"[{""artistName"":""Başka"",""trackName"":""Deneme"",""duration"":180,""syncedLyrics"":""[00:01.00]x""},
+                {""artistName"":""Örnek"",""trackName"":""Deneme"",""duration"":186,""syncedLyrics"":""[00:01.00]y""}]";
+            service.HttpGetOverride = (url, ct) => System.Threading.Tasks.Task.FromResult(new HttpFetchResponse
+            {
+                StatusCode = 200, Body = url.Contains("/api/search?track_name=") ? rows : "[]"
+            });
+            var mismatch = service.FetchOnlineAsync(query, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.That(mismatch.CandidatesChecked == 2 && (mismatch.Document == null || !mismatch.Document.HasSyncedLines),
+                "Title fallback rejects wrong artist and alternate duration");
+            rows = rows.Replace("186", "181");
+            var match = service.FetchOnlineAsync(query, CancellationToken.None).GetAwaiter().GetResult();
+            Assert.That(match.LookupStepUsed == "TitleSearch" && match.Document.HasSyncedLines
+                && match.Confidence == LyricMatchConfidence.High, "Verified title fallback resolves missing artist search");
+            long revision = 7;
+            using (var old = new CancellationTokenSource())
+            using (var next = new CancellationTokenSource())
+            {
+                var slot = old;
+                old.Token.Register(delegate {
+                    Assert.That(slot == null && revision > 7, "Cancelled lookup loses ownership before synchronous callbacks");
+                    slot = next;
+                });
+                StudioCoordinator.CancelLyricsRequest(ref slot, ref revision);
+                Assert.That(slot == next && !next.IsCancellationRequested, "Reentrant replacement survives cancellation");
+            }
+
+            double seconds = 0;
+            var clock = new PlaybackClock(delegate { return seconds; });
+            var stamp = DateTimeOffset.UtcNow;
+            clock.SyncExternal(1, 0, stamp, stamp, true, 1, 200);
+            seconds = 60;
+            clock.SyncExternal(1, 60, stamp, stamp, true, 1.5, 200);
+            Assert.Near(clock.GetPosition(), 60, 0.001, "Playback rate change preserves lyric position");
+            seconds = 62;
+            Assert.Near(clock.GetLyricTime(70, -40), 63.03, 0.001, "Rate applies to future time; offsets applied once");
+
+            var s = new LightSettings { Mode = "Static", LyricsAudioReactive = false, WordsEnabled = false };
+            foreach (string director in new[] { "Manual", "MusicReactiveOnly", "Automatic", "AlbumColorsOnly" })
+            {
+                s.LightingDirectorMode = director;
+                Assert.That(AudioDemandEvaluator.Evaluate(s, true, true, false, false, false, null) == (director != "Manual"),
+                    "Director capture from static mode: " + director);
+                Assert.That(!AudioDemandEvaluator.Evaluate(s, false, true, false, false, false, null), "No idle capture");
+            }
+
+            var engine = new LightingEngine();
+            var bass = new AudioFrame { Bass = 0.95, BpmConfidence = 0.9, Energy = 0.92 };
+            s.LightingDirectorMode = "Automatic";
+            engine.Update(new AudioFrame(), s, true, 0.016, 0, null);
+            s.LightingDirectorMode = "MusicReactiveOnly";
+            Assert.That(engine.Update(bass, s, true, 0.016, 1, null).Mode == "Gravity Waves",
+                "Changing director immediately discards previous 18 second dwell");
+            s.LightingDirectorMode = "Manual";
+            Assert.That(engine.Update(bass, s, true, 0.016, 2, null).Mode == "Static", "Manual restores saved mode");
+
+            var motion = new MultiDisplayCoordinator.SurroundClock();
+            var audio = new AudioFrame();
+            s.MotionIntensity = s.AnimationSpeed = 100;
+            const string pattern = "AlternatingBeat";
+            motion.Advance(0, true, false, s, audio, pattern);
+            Assert.Near(motion.Advance(1, true, false, s, audio, pattern), 0, 1e-9, "No phantom beats in silence");
+            audio.IsOnset = true;
+            double pulse = motion.Advance(1.1, true, false, s, audio, pattern);
+            Assert.That(pulse > 0 && pulse < 0.5, "Onset starts smooth half-cycle");
+            double held = motion.Advance(1.4, true, false, s, audio, pattern);
+            Assert.That(held > pulse && held <= 0.5, "Held onset does not retrigger");
+            s.MotionIntensity = 0;
+            Assert.Near(motion.Advance(2, true, false, s, audio, pattern), held, 1e-9, "Freeze in-flight wave");
+            double frozen = motion.Advance(3, true, false, s, audio, "LeftToRight");
+            Assert.Near(motion.Advance(20, true, false, s, audio, "LeftToRight"), frozen, 1e-9, "Freeze panorama travel");
+            s.MotionIntensity = 100;
+            Assert.Near(motion.Advance(20.1, true, false, s, audio, "LeftToRight"), frozen + 0.1, 1e-6, "No catch-up on resume");
+        }
+
+        // Continuous timing harness for all registered styles at nine frame rates.
+        internal static void RunContinuousLyricTimingHarness801()
         {
             var styles = LyricFrameContext.AllStyleIds;
-            Assert.That(styles.Length == 15, "8.0.1 All 15 lyric styles registered (found " + styles.Length + ")");
+            Assert.That(styles.Length == 19 && Array.IndexOf(styles, LyricStyleId.Messenger) >= 0,
+                "9.0 All 19 lyric styles registered (found " + styles.Length + ")");
+            foreach (var style in new[] { LyricStyleId.Messenger, LyricStyleId.CodeFlow, LyricStyleId.KineticType, LyricStyleId.Editorial })
+            {
+                Assert.That(Array.IndexOf(styles, style) >= 0 &&
+                    LyricFrameContext.ParseStyle(LyricFrameContext.StyleKey(style)) == style &&
+                    LyricFrameContext.ParseStyle(LyricFrameContext.GetStyleDisplayName(style)) == style,
+                    "9.0 Settings and gallery round trip " + style);
+            }
 
             string longTrackLrc =
                 "[00:02.00]<00:02.00>Kıyıda<00:02.60> <00:03.00>uzanan<00:03.70> <00:04.20>sabah<00:05.00>\n" +
                 "[00:58.50]<00:58.50>Altmış<00:59.20> <00:59.60>saniye<01:00.40> <01:01.00>durağı<01:02.00>\n" +
                 "[02:58.00]<02:58.00>Yüzseksen<02:58.80> <02:59.20>saniyede<03:00.20> <03:00.80>final<03:01.80>";
             var lines = LrcParser.Parse(longTrackLrc);
-            var cues = LyricCueBuilder.BuildWordCues(lines);
+            // Independent oracle: do not derive expected boundaries from the renderer or parser.
+            double[] starts = { 2, 3, 4.2, 58.5, 59.6, 61, 178, 179.2, 180.8 };
+            double[] ends = { 2.6, 3.7, 5, 59.2, 60.4, 62, 178.8, 180.2, 181.8 };
             var settings = new LightSettings { ShowStageMetadata = false, ReducedMotion = false };
-            double[] fpsTargets = new[] { 30.0, 48.0, 60.0, 75.0, 90.0, 120.0, 144.0, 180.0, 240.0 };
-            double[] sampleTimes = new[] { 2.25, 3.30, 58.80, 178.40, 181.20 };
+            double[] fpsTargets = new[] { 30.0, 60.0, 75.0, 90.0, 120.0, 144.0, 165.0, 180.0, 240.0 };
+
             double[] hitchSteps = new[] { 0.100, 0.250, 0.500, 1.000 };
 
             var allErrorsMs = new List<double>();
@@ -60,30 +199,46 @@ namespace Ahenk.Tests
                 host.Measure(new Size(960, 540));
                 host.Arrange(new Rect(0, 0, 960, 540));
 
-                // Check timing error at key instants across 10s, 60s, 180s + extended drift (200s range)
-                for (int ti = 0; ti < sampleTimes.Length; ti++)
-                {
-                    double t = sampleTimes[ti];
-                    int expectedActive = LyricCueBuilder.ActiveIndexAt(cues, t);
-                    RenderHost(host, lines, LyricTimingKind.WordTimed, t, settings, true, 1 + ti);
-                    var diag = host.LastDiagnostics;
-                    bool ok = diag.DrawOperationExecuted && diag.SemanticWordIndex == expectedActive
-                        && (expectedActive < 0 || diag.HasVisualActiveHighlight);
-                    if (!ok) totalFpsFailures++;
-
-                    double errMs = 0.0;
-                    if (expectedActive >= 0 && diag.ActiveVisualGlobalCueIndex != expectedActive)
-                        errMs = Math.Abs(t - cues[expectedActive].At) * 1000.0;
-                    allErrorsMs.Add(errMs);
-                }
-
-                // 9 FPS targets invariance
                 for (int fi = 0; fi < fpsTargets.Length; fi++)
                 {
-                    host.FixedStepDtSeconds = 1.0 / fpsTargets[fi];
-                    RenderHost(host, lines, LyricTimingKind.WordTimed, 3.25, settings, true, 50 + fi);
-                    if (!host.LastDiagnostics.HasVisualActiveHighlight || host.LastDiagnostics.ActiveVisualGlobalCueIndex != 1)
-                        totalFpsFailures++;
+                    double fps = fpsTargets[fi];
+                    double origin = (0.07 + 0.10 * fi) / fps; // vary frame alignment across rates
+                    host.FixedStepDtSeconds = 1.0 / fps;
+                    var seen = new bool[starts.Length];
+                    int cue = 0, failures = 0;
+                    for (int frame = 0; frame <= 182 * fps; frame++)
+                    {
+                        double t = origin + frame / fps;
+                        while (cue < ends.Length && t >= ends[cue]) cue++;
+                        int expected = cue < starts.Length && t >= starts[cue] ? cue : -1;
+                        // Advance the production timeline every frame. Draw around each boundary
+                        // and periodically in long gaps without allocating a bitmap per frame.
+                        host.Sync(lines, LyricTimingKind.WordTimed, t, 0.45, false, null, settings, null,
+                            "Parça", "Sanatçı", true, false, 10 + fi);
+                        bool boundary = (cue < starts.Length && (Math.Abs(t - starts[cue]) <= 2 / fps
+                            || Math.Abs(t - ends[cue]) <= 2 / fps))
+                            || (cue > 0 && t - ends[cue - 1] <= 2 / fps);
+                        if (!boundary && frame % (int)fps != 0) continue;
+                        host.InvalidateArrange();
+                        host.Measure(new Size(960, 540));
+                        host.Arrange(new Rect(0, 0, 960, 540));
+                        host.UpdateLayout();
+                        var d = host.LastDiagnostics;
+                        int actual = d.HasVisualActiveHighlight && d.DrawOperationExecuted ? d.ActiveVisualGlobalCueIndex : -1;
+                        if (actual != expected || (expected < 0 && d.HasVisualActiveHighlight))
+                        {
+                            if (failures++ == 0) Console.WriteLine("TIMING mismatch {0} fps={1} t={2:F5} expected={3} actual={4}", st, fps, t, expected, actual);
+                        }
+                        if (expected >= 0 && actual == expected && !seen[expected])
+                        {
+                            seen[expected] = true;
+                            double delay = (t - starts[expected]) * 1000;
+                            allErrorsMs.Add(delay);
+                            if (delay > 1000 / fps + 1e-6) failures++;
+                        }
+                    }
+                    if (Array.IndexOf(seen, false) >= 0) failures++;
+                    totalFpsFailures += failures;
                 }
 
                 // 5s genuine pause (300 frames at 60 FPS) -> zero advance & pixel determinism
@@ -107,8 +262,8 @@ namespace Ahenk.Tests
                 for (int hi = 0; hi < hitchSteps.Length; hi++)
                 {
                     host.FixedStepDtSeconds = hitchSteps[hi];
-                    RenderHost(host, lines, LyricTimingKind.WordTimed, 59.90 + hi * 0.1, settings, true, 90 + hi);
-                    if (!host.LastDiagnostics.DrawOperationExecuted) totalFpsFailures++;
+                    RenderHost(host, lines, LyricTimingKind.WordTimed, 59.60 + hitchSteps[hi], settings, true, 90);
+                    if (hi < 3 ? host.LastDiagnostics.ActiveVisualGlobalCueIndex != 4 : host.LastDiagnostics.HasVisualActiveHighlight) totalFpsFailures++;
                 }
                 host.FixedStepDtSeconds = null;
 
@@ -126,15 +281,19 @@ namespace Ahenk.Tests
                 RenderHost(host, lines, LyricTimingKind.WordTimed, 178.40, settings, true, 132);
                 Assert.That(host.LastDiagnostics.DrawOperationExecuted, "8.0.1 ReducedMotion active render OK for " + st);
                 settings.ReducedMotion = false;
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
             }
 
             allErrorsMs.Sort();
+            Assert.That(allErrorsMs.Count > 0, "Measured visible lyric activations");
+            if (allErrorsMs.Count == 0) return;
             double medErr = allErrorsMs[allErrorsMs.Count / 2];
             double p95Err = allErrorsMs[Math.Min(allErrorsMs.Count - 1, (int)(allErrorsMs.Count * 0.95))];
             double maxErr = allErrorsMs[allErrorsMs.Count - 1];
             Console.WriteLine(string.Format("  PHASE8_LYRIC_TIMING|styles={0}|samples={1}|medianErrMs={2:F2}|p95ErrMs={3:F2}|maxErrMs={4:F2}|failures={5}",
                 styles.Length, allErrorsMs.Count, medErr, p95Err, maxErr, totalFpsFailures));
-            Assert.That(totalFpsFailures == 0 && maxErr <= 16.7, "8.0.1 Zero lyric timing mismatches across all 15 styles × 9 FPS & extended duration");
+            Assert.That(totalFpsFailures == 0 && allErrorsMs.Count == styles.Length * fpsTargets.Length * starts.Length && maxErr <= 1000.0 / 30 + 1e-6, "Zero lyric timing mismatches across all styles at nine frame rates");
         }
 
         // 8.0.2 — Lighting Continuity across all 24 effects
@@ -145,6 +304,9 @@ namespace Ahenk.Tests
 
             var audio = new AudioFrame { HasSpectrum = true, Energy = 0.72, Bass = 0.76, Mid = 0.58, Treble = 0.48, IsBeatLocked = true, BeatStrength = 0.75, BpmConfidence = 0.85, EstimatedBpm = 122 };
             double worstTransitionJump = 0.0;
+            var a = new LightingSpatialSnapshot { ActivePointCount = 4, NormalizedIntensities = new double[] { 4, 0, 0, 0 } };
+            var b = new LightingSpatialSnapshot { ActivePointCount = 4, NormalizedIntensities = new double[] { 0, 0, 4, 0 } };
+            Assert.Near(MaxCircularPointShift(a, b), 0.5, 1e-8, "Energy crossing half the perimeter must be detected");
 
             for (int m = 0; m < modes.Length; m++)
             {
@@ -212,10 +374,42 @@ namespace Ahenk.Tests
             }
         }
 
-        // 8.0.4 — Deterministic Async A->B->C Ownership Matrix (4 permutations × 6 delays × 5 asset channels)
+        // Use controlled completions instead of sleeping or contacting the provider.
+        static async Task<string> CompleteLookup(TrackTransitionController owner, string key,
+            long generation, Task<HttpFetchResponse> response)
+        {
+            var provider = new LyricsService { HttpGetOverride = (url, ct) => response };
+            var track = new TrackIdentity { Artist = "Ahenk", Title = key, DurationSeconds = 180 };
+            var result = await provider.FetchOnlineAsync(track, CancellationToken.None);
+            return owner.TryCommitLyrics(generation, key) ? result.Document.Lines[0].Text : null;
+        }
+
+        static void TestDelayedResults()
+        {
+            var owner = new TrackTransitionController();
+            var pending = new TaskCompletionSource<HttpFetchResponse>[3];
+            var results = new Task<string>[3];
+            // A -> B -> A: a matching title is insufficient to identify the newest request.
+            string[] keys = { "Alpha", "Beta", "Alpha" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                pending[i] = new TaskCompletionSource<HttpFetchResponse>();
+                results[i] = CompleteLookup(owner, keys[i], owner.BeginTrack(keys[i]), pending[i].Task);
+            }
+            foreach (int i in new[] { 2, 0, 1 })
+            {
+                pending[i].SetResult(new HttpFetchResponse { StatusCode = 200,
+                    Body = "{\"artistName\":\"Ahenk\",\"duration\":180,\"trackName\":\"" + keys[i]
+                        + "\",\"syncedLyrics\":\"[00:01.00]word" + i + "\\n[00:03.00]end\"}" });
+            }
+            Assert.That(results[2].GetAwaiter().GetResult() == "word2" && results[0].GetAwaiter().GetResult() == null
+                && results[1].GetAwaiter().GetResult() == null, "Stale async provider completions cannot replace a replayed song");
+        }
+
+        // 8.0.4 — Deterministic Async A->B->C Ownership Matrix (4 permutations × 5 asset channels + controlled late responses)
         static void RunAsyncTrackOwnershipMatrix804()
         {
-            int[] delays = new[] { 0, 20, 50, 120, 300, 650 };
+            Task.Run((Action)TestDelayedResults).GetAwaiter().GetResult();
             string[][] orders = new[]
             {
                 new[] { "A", "B", "C" },
@@ -225,30 +419,27 @@ namespace Ahenk.Tests
             };
 
             int checks = 0;
-            for (int d = 0; d < delays.Length; d++)
+            for (int o = 0; o < orders.Length; o++)
             {
-                for (int o = 0; o < orders.Length; o++)
-                {
-                    var ctrl = new TrackTransitionController();
-                    long gA = ctrl.BeginTrack("track-A");
-                    long gB = ctrl.BeginTrack("track-B");
-                    long gC = ctrl.BeginTrack("track-C");
+                var ctrl = new TrackTransitionController();
+                long gA = ctrl.BeginTrack("track-A");
+                long gB = ctrl.BeginTrack("track-B");
+                long gC = ctrl.BeginTrack("track-C");
 
-                    for (int step = 0; step < orders[o].Length; step++)
-                    {
-                        string tr = orders[o][step];
-                        long g = tr == "A" ? gA : (tr == "B" ? gB : gC);
-                        string key = tr == "A" ? "track-A" : (tr == "B" ? "track-B" : "track-C");
-                        bool expect = tr == "C";
-                        Assert.That(ctrl.TryCommitMetadata(g, key) == expect, "8.0.4 Metadata ownership");
-                        Assert.That(ctrl.TryCommitCover(g, key) == expect, "8.0.4 Cover ownership");
-                        Assert.That(ctrl.TryCommitPalette(g, key) == expect, "8.0.4 Palette ownership");
-                        Assert.That(ctrl.TryCommitLyrics(g, key) == expect, "8.0.4 Lyrics ownership");
-                        Assert.That(ctrl.TryCommitScene(g, key) == expect, "8.0.4 Scene ownership");
-                        checks += 5;
-                    }
-                    Assert.That(ctrl.MetadataCommitted && ctrl.LyricsCommitted && ctrl.ActiveTrackKey == "track-C", "8.0.4 Track C commits cleanly regardless of async order");
+                for (int step = 0; step < orders[o].Length; step++)
+                {
+                    string tr = orders[o][step];
+                    long g = tr == "A" ? gA : (tr == "B" ? gB : gC);
+                    string key = tr == "A" ? "track-A" : (tr == "B" ? "track-B" : "track-C");
+                    bool expect = tr == "C";
+                    Assert.That(ctrl.TryCommitMetadata(g, key) == expect, "8.0.4 Metadata ownership");
+                    Assert.That(ctrl.TryCommitCover(g, key) == expect, "8.0.4 Cover ownership");
+                    Assert.That(ctrl.TryCommitPalette(g, key) == expect, "8.0.4 Palette ownership");
+                    Assert.That(ctrl.TryCommitLyrics(g, key) == expect, "8.0.4 Lyrics ownership");
+                    Assert.That(ctrl.TryCommitScene(g, key) == expect, "8.0.4 Scene ownership");
+                    checks += 5;
                 }
+                Assert.That(ctrl.MetadataCommitted && ctrl.LyricsCommitted && ctrl.ActiveTrackKey == "track-C", "8.0.4 Track C commits cleanly regardless of async order");
             }
             Console.WriteLine("  PHASE8_ASYNC_OWNERSHIP|matrixChecks=" + checks);
         }
@@ -344,6 +535,12 @@ namespace Ahenk.Tests
                     stage.Update("Parça", "Sanatçı", "DEMO", null, doc.Lines, doc.TimingKind, 1.4, true, true, 0.7, 0.5, false, "00:01 / 00:30", null, settings, i + 1);
                     stage.UpdateLayout();
                     Assert.That(stage.ActualWidth > 100 && stage.ActualHeight > 100, "8.3 Fullscreen mode " + modes[i] + " arranges cleanly");
+                    if (modes[i] == FullscreenPresentationMode.AmbientScreensaver)
+                    {
+                        Assert.That(stage.AmbientHost.ActiveStyle == LyricStyleId.Messenger &&
+                            stage.AmbientHost.ActualHeight > 0 && stage.AmbientHost.ActualHeight <= stage.ActualHeight * .56,
+                            "9.1 Single monitor has a dedicated lower Messenger area");
+                    }
                 }
             }
             finally
@@ -414,19 +611,26 @@ namespace Ahenk.Tests
         static double MaxCircularPointShift(LightingSpatialSnapshot a, LightingSpatialSnapshot b)
         {
             if (a == null || b == null || a.ActivePointCount != b.ActivePointCount) return 1.0;
-            double max = 0.0;
-            for (int i = 0; i < a.ActivePointCount; i++)
+            // Circular earth mover distance between normalized energy distributions.
+            // Sample coordinates themselves are fixed even when the peaks travel.
+            int count = a.ActivePointCount;
+            if (count == 0) return 0;
+            double[] cumulative = new double[count];
+            double sum = 0;
+            for (int i = 0; i < count; i++)
             {
-                double diff = Math.Abs(a.Points[i].Position - b.Points[i].Position);
-                if (diff > 0.5) diff = 1.0 - diff;
-                if (diff > max) max = diff;
+                sum += (a.NormalizedIntensities[i] - b.NormalizedIntensities[i]) / count;
+                cumulative[i] = sum;
             }
-            return max;
+            Array.Sort(cumulative);
+            double median = cumulative[count / 2], distance = 0;
+            for (int i = 0; i < count; i++) distance += Math.Abs(cumulative[i] - median);
+            return distance / count;
         }
 
         static void RenderHost(LyricStageHost host, List<Line> lines, LyricTimingKind kind, double mediaTime, LightSettings settings, bool playing, long seekGen)
         {
-            host.Sync(lines, kind, mediaTime, 0.45, settings.ReducedMotion, null, settings, null, "Parça", "Sanatçı", playing, seekGen > 0, seekGen);
+            host.Sync(lines, kind, mediaTime, 0.45, settings.ReducedMotion, null, settings, null, "Parça", "Sanatçı", playing, false, seekGen);
             host.InvalidateArrange();
             host.Measure(new Size(host.Width, host.Height));
             host.Arrange(new Rect(0, 0, host.Width, host.Height));

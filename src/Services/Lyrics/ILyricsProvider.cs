@@ -22,6 +22,7 @@ namespace Ahenk.Services.Lyrics
         public int LastHttpStatusCode;
         public string LookupStepUsed;
         public bool NetworkError;
+        public bool IsAmbiguous;
         public int CandidatesChecked;
         public List<LyricMatchResult> Alternatives;
 

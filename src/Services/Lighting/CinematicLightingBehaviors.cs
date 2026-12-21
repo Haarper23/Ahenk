@@ -205,7 +205,7 @@ namespace Ahenk.Services.Lighting
             double spatialClk = ctx.HasMotionTime ? ctx.DirectionalMotionTime : (ctx.ClockTime * speedScale * motion);
             spawnCooldown = Math.Max(0.0, spawnCooldown - dt);
 
-            bool beatHit = ctx.BeatAccent > 0.52 || ctx.BassOnset > 0.42 || ctx.FluxOnset > 0.48;
+            bool beatHit = ctx.BeatAccent > 0.28 || ctx.BassOnset > 0.24 || ctx.FluxOnset > 0.26 || (ctx.Energy > 0.34 && ctx.Bass > 0.28);
             bool shouldSpawn = beatHit && spawnCooldown <= 0.0 && motion > 0.001;
             if (shouldSpawn)
             {
@@ -236,7 +236,7 @@ namespace Ahenk.Services.Lighting
                 Position = guidePos,
                 ProfileShape = 0,
                 SpatialWidth = 0.12 * ctx.WaveWidthScale,
-                LocalIntensity = 0.12 + 0.24 * ctx.Mid,
+                LocalIntensity = 0.28 + 0.34 * ctx.Mid,
                 LocalThickness = 0.58 + 0.25 * ctx.Mid,
                 GlowRadius = 0.90 + 0.30 * ctx.Mid,
                 ColorWeight = 0.65,
@@ -282,7 +282,7 @@ namespace Ahenk.Services.Lighting
             spatial.CoreWeight = 0.96;
             field.EvaluateToProfile(spatial, 0.045, 1.38, ctx.Palette[0], ctx.GlowScale, Math.Max(0.65, ctx.Softness), guidePos);
 
-            targetLevel = LightingBehaviorUtil.Sanitize01(0.32 + 0.48 * Math.Max(maxPacketEnergy, ctx.Energy * 0.7) + 0.16 * ctx.BeatAccent);
+            targetLevel = LightingBehaviorUtil.Sanitize01(0.36 + 0.44 * Math.Max(maxPacketEnergy, ctx.Energy * 0.7) + 0.16 * ctx.BeatAccent);
             targetGlow = LightingBehaviorUtil.Sanitize01(0.55 + 0.40 * maxPacketEnergy);
             phaseRate = speedScale * motion * 0.30;
         }

@@ -17,6 +17,69 @@ namespace Ahenk.UI.LyricsEngine
         public Color AccentColor;
     }
 
+    internal sealed class CrossDisplayChoreographyState
+    {
+        public string Mode { get; set; }
+        public int DisplayIndex { get; set; }
+        public int CompanionIndex { get; set; }
+        public int TotalDisplays { get; set; }
+        public int ParticipantIndex { get; set; }
+        public int ParticipantCount { get; set; }
+        public int ActiveOwnerParticipant { get; set; }
+        public bool IsOwnerDisplay { get; set; }
+        public string AssignedRole { get; set; }
+        public bool IsPrimaryStage { get; set; }
+        public bool IsPortrait { get; set; }
+        public double FocusBalance { get; set; }
+        public double FocusScale { get; set; }
+        public double StageOpacity { get; set; }
+        public double StageShiftX { get; set; }
+        public int RelayLineOffset { get; set; }
+        public int RelayWordOffset { get; set; }
+        public double TransferProgress { get; set; }
+        public string ActiveCueText { get; set; }
+        public string SecondaryCueText { get; set; }
+        public string CompanionDetail { get; set; }
+        public bool IsEstimatedWordTiming { get; set; }
+
+        public CrossDisplayChoreographyState()
+        {
+            Mode = "Relay";
+            CompanionIndex = -1;
+            ParticipantIndex = -1;
+            ParticipantCount = 1;
+            ActiveOwnerParticipant = 0;
+            IsOwnerDisplay = true;
+            AssignedRole = "Primary";
+            IsPrimaryStage = true;
+            FocusBalance = 1.0;
+            FocusScale = 1.0;
+            StageOpacity = 1.0;
+            ActiveCueText = "";
+            SecondaryCueText = "";
+            CompanionDetail = "";
+        }
+
+        public int ComputeSignature()
+        {
+            unchecked
+            {
+                int h = Mode != null ? Mode.GetHashCode() : 0;
+                h = (h * 397) ^ DisplayIndex;
+                h = (h * 397) ^ CompanionIndex;
+                h = (h * 397) ^ ParticipantIndex;
+                h = (h * 397) ^ ParticipantCount;
+                h = (h * 397) ^ ActiveOwnerParticipant;
+                h = (h * 397) ^ (IsOwnerDisplay ? 1 : 0);
+                h = (h * 397) ^ (int)Math.Round(FocusBalance * 200.0);
+                h = (h * 397) ^ (int)Math.Round(FocusScale * 500.0);
+                h = (h * 397) ^ (int)Math.Round(StageOpacity * 200.0);
+                h = (h * 397) ^ (int)Math.Round(TransferProgress * 200.0);
+                return h;
+            }
+        }
+    }
+
     internal sealed class LyricTypographyOptions
     {
         public string FontFamily { get; set; }
@@ -55,6 +118,44 @@ namespace Ahenk.UI.LyricsEngine
         public bool CameraTracking { get; set; }
         public bool MinimalShowNextLine { get; set; }
         public bool ShowStageMetadata { get; set; }
+        public bool MessengerTypingAnticipation { get; set; }
+        public string MessengerLayout { get; set; }
+        public bool CodeFlowStoryEnabled { get; set; }
+        public string CodeFlowExperience { get; set; }
+        public string CodeFlowLanguage { get; set; }
+        public string CodeFlowTheme { get; set; }
+        public string CodeFlowTypingStyle { get; set; }
+        public string CodeFlowCursorStyle { get; set; }
+        public string CodeFlowCursorTheme { get; set; }
+        public double CodeFlowCursorSize { get; set; }
+        public double CodeFlowCursorGlow { get; set; }
+        public bool CodeFlowAutoCloseBrackets { get; set; }
+        public bool CodeFlowGhostText { get; set; }
+        public bool CodeFlowAutocomplete { get; set; }
+        public double CodeFlowTypingIntensity { get; set; }
+        public bool CodeFlowCameraEnabled { get; set; }
+        public double CodeFlowCameraStrength { get; set; }
+        public double CodeFlowZoomIntensity { get; set; }
+        public bool CodeFlowHorizontalTracking { get; set; }
+        public bool CodeFlowVerticalTracking { get; set; }
+        public double CodeFlowFocusDepth { get; set; }
+        public bool CodeFlowShowTabs { get; set; }
+        public bool CodeFlowShowBreadcrumbs { get; set; }
+        public bool CodeFlowShowLineNumbers { get; set; }
+        public bool CodeFlowShowIndentGuides { get; set; }
+        public bool CodeFlowShowAlbumCard { get; set; }
+        public bool CodeFlowShowOriginalLyrics { get; set; }
+        public double CodeFlowEditorWidthPercent { get; set; }
+        public bool CodeFlowSearchOverlays { get; set; }
+        public bool CodeFlowDiagnosticsWidgets { get; set; }
+        public bool CodeFlowTerminalEvents { get; set; }
+        public bool CodeFlowChorusIntelligence { get; set; }
+        public string CodeFlowStoryFrequency { get; set; }
+        public bool CodeFlowHighContrast { get; set; }
+        public bool CodeFlowReducedGlow { get; set; }
+        public bool CodeFlowDisableFlashing { get; set; }
+        public string DualChoreographyMode { get; set; }
+        public bool IntelligentDirectionEnabled { get; set; }
 
         public LyricTypographyOptions()
         {
@@ -92,6 +193,44 @@ namespace Ahenk.UI.LyricsEngine
             CameraTracking = true;
             MinimalShowNextLine = true;
             ShowStageMetadata = true;
+            MessengerTypingAnticipation = true;
+            MessengerLayout = "Auto";
+            CodeFlowStoryEnabled = true;
+            CodeFlowExperience = "AutomaticDirector";
+            CodeFlowLanguage = "Automatic";
+            CodeFlowTheme = "AlbumAdaptive";
+            CodeFlowTypingStyle = "CharacterByCharacter";
+            CodeFlowCursorStyle = "Block";
+            CodeFlowCursorTheme = "RosePink";
+            CodeFlowCursorSize = 1.0;
+            CodeFlowCursorGlow = 0.75;
+            CodeFlowAutoCloseBrackets = true;
+            CodeFlowGhostText = true;
+            CodeFlowAutocomplete = true;
+            CodeFlowTypingIntensity = 0.80;
+            CodeFlowCameraEnabled = true;
+            CodeFlowCameraStrength = 0.70;
+            CodeFlowZoomIntensity = 0.65;
+            CodeFlowHorizontalTracking = true;
+            CodeFlowVerticalTracking = true;
+            CodeFlowFocusDepth = 0.65;
+            CodeFlowShowTabs = true;
+            CodeFlowShowBreadcrumbs = true;
+            CodeFlowShowLineNumbers = true;
+            CodeFlowShowIndentGuides = true;
+            CodeFlowShowAlbumCard = true;
+            CodeFlowShowOriginalLyrics = false;
+            CodeFlowEditorWidthPercent = 0.76;
+            CodeFlowSearchOverlays = true;
+            CodeFlowDiagnosticsWidgets = true;
+            CodeFlowTerminalEvents = true;
+            CodeFlowChorusIntelligence = true;
+            CodeFlowStoryFrequency = "Balanced";
+            CodeFlowHighContrast = false;
+            CodeFlowReducedGlow = false;
+            CodeFlowDisableFlashing = false;
+            DualChoreographyMode = "Relay";
+            IntelligentDirectionEnabled = true;
         }
 
         public void CopyFrom(LightSettings s)
@@ -134,6 +273,44 @@ namespace Ahenk.UI.LyricsEngine
             CameraTracking = s.ConstellationCameraTracking;
             MinimalShowNextLine = s.MinimalShowNextLine;
             ShowStageMetadata = s.ShowStageMetadata;
+            MessengerTypingAnticipation = s.MessengerTypingAnticipation;
+            MessengerLayout = LightSettings.NormalizeMessengerLayout(s.MessengerLayout);
+            CodeFlowStoryEnabled = s.CodeFlowStoryEnabled;
+            CodeFlowExperience = LightSettings.NormalizeCodeFlowExperience(s.CodeFlowExperience);
+            CodeFlowLanguage = LightSettings.NormalizeCodeFlowLanguage(s.CodeFlowLanguage);
+            CodeFlowTheme = LightSettings.NormalizeCodeFlowTheme(s.CodeFlowTheme);
+            CodeFlowTypingStyle = LightSettings.NormalizeCodeFlowTypingStyle(s.CodeFlowTypingStyle);
+            CodeFlowCursorStyle = LightSettings.NormalizeCodeFlowCursorStyle(s.CodeFlowCursorStyle);
+            CodeFlowCursorTheme = LightSettings.NormalizeCodeFlowCursorTheme(s.CodeFlowCursorTheme);
+            CodeFlowCursorSize = s.CodeFlowCursorSize;
+            CodeFlowCursorGlow = s.CodeFlowCursorGlow / 100.0;
+            CodeFlowAutoCloseBrackets = s.CodeFlowAutoCloseBrackets;
+            CodeFlowGhostText = s.CodeFlowGhostText;
+            CodeFlowAutocomplete = s.CodeFlowAutocomplete;
+            CodeFlowTypingIntensity = s.CodeFlowTypingIntensity / 100.0;
+            CodeFlowCameraEnabled = s.CodeFlowCameraEnabled;
+            CodeFlowCameraStrength = s.CodeFlowCameraStrength / 100.0;
+            CodeFlowZoomIntensity = s.CodeFlowZoomIntensity / 100.0;
+            CodeFlowHorizontalTracking = s.CodeFlowHorizontalTracking;
+            CodeFlowVerticalTracking = s.CodeFlowVerticalTracking;
+            CodeFlowFocusDepth = s.CodeFlowFocusDepth / 100.0;
+            CodeFlowShowTabs = s.CodeFlowShowTabs;
+            CodeFlowShowBreadcrumbs = s.CodeFlowShowBreadcrumbs;
+            CodeFlowShowLineNumbers = s.CodeFlowShowLineNumbers;
+            CodeFlowShowIndentGuides = s.CodeFlowShowIndentGuides;
+            CodeFlowShowAlbumCard = s.CodeFlowShowAlbumCard;
+            CodeFlowShowOriginalLyrics = s.CodeFlowShowOriginalLyrics;
+            CodeFlowEditorWidthPercent = s.CodeFlowEditorWidthPercent / 100.0;
+            CodeFlowSearchOverlays = s.CodeFlowSearchOverlays;
+            CodeFlowDiagnosticsWidgets = s.CodeFlowDiagnosticsWidgets;
+            CodeFlowTerminalEvents = s.CodeFlowTerminalEvents;
+            CodeFlowChorusIntelligence = s.CodeFlowChorusIntelligence;
+            CodeFlowStoryFrequency = LightSettings.NormalizeCodeFlowStoryFrequency(s.CodeFlowStoryFrequency);
+            CodeFlowHighContrast = s.CodeFlowHighContrast;
+            CodeFlowReducedGlow = s.CodeFlowReducedGlow;
+            CodeFlowDisableFlashing = s.CodeFlowDisableFlashing;
+            DualChoreographyMode = LightSettings.NormalizeDualChoreographyMode(s.DualChoreographyMode);
+            IntelligentDirectionEnabled = s.IntelligentDirectionEnabled;
         }
     }
 
@@ -212,6 +389,9 @@ namespace Ahenk.UI.LyricsEngine
         public double TimeUntilNextWord { get; set; }
         public double TimeUntilNextLine { get; set; }
         public bool IsInstrumental { get; set; }
+        public bool IsInVocalGap { get; set; }
+        public string TimingSourceLabel { get; set; }
+        public long FrameId { get; set; }
         public LyricMatchConfidence TimingConfidence { get; set; }
         public bool IsPlaying { get; set; }
         public bool IsSeeking { get; set; }
@@ -233,10 +413,14 @@ namespace Ahenk.UI.LyricsEngine
         public bool ReducedMotion { get; set; }
         public double PixelsPerDip { get; set; }
         public bool IsDesktopOverlay { get; set; }
+        public string TrackTransitionStyle { get; set; }
         public ImageSource CoverArt { get; set; }
         public string TrackTitle { get; set; }
         public string TrackArtist { get; set; }
+        public long LyricsRevision { get; set; }
         public LyricTypographyOptions Typography { get; set; }
+        public MusicDirectionFrame Direction { get; set; }
+        public CrossDisplayChoreographyState Choreography { get; set; }
         public LyricLightCue OutLightCue;
 
         // Phase 4.5 Word Timing State & Dynamic Layout Verification Telemetry
@@ -260,12 +444,16 @@ namespace Ahenk.UI.LyricsEngine
             PreviousWord = "";
             CurrentWord = "";
             NextWord = "";
+            IsInVocalGap = true;
+            TimingSourceLabel = "None";
             TimeUntilNextWord = double.PositiveInfinity;
             TimeUntilNextLine = double.PositiveInfinity;
             TimingConfidence = LyricMatchConfidence.High;
             IsPlaying = true;
             PixelsPerDip = 1.0;
             Typography = new LyricTypographyOptions();
+            Direction = MusicDirectionFrame.Neutral();
+            Choreography = new CrossDisplayChoreographyState();
             Diagnostics = new RenderedLyricDiagnostics();
         }
 
@@ -290,6 +478,8 @@ namespace Ahenk.UI.LyricsEngine
             MediaTime = time;
             EffectiveLyricTime = time;
             IsInstrumental = kind == LyricTimingKind.Instrumental;
+            IsInVocalGap = true;
+            TimingSourceLabel = kind == LyricTimingKind.WordTimed ? "NativeWord" : (kind == LyricTimingKind.EstimatedWord ? "EstimatedWord" : kind.ToString());
             ActiveLineIndex = -1;
             ActiveWordIndex = -1;
             LastVisibleLineIndex = -1;
@@ -374,6 +564,7 @@ namespace Ahenk.UI.LyricsEngine
             // Line is currently in [At, End) or normal holding window
             ActiveLineIndex = lineIdx;
             LastVisibleLineIndex = lineIdx;
+            IsInVocalGap = false;
             double lineEnd = double.IsInfinity(line.End) ? (line.At + 4.5) : Math.Max(line.At + 0.05, line.End);
             LineProgress = Clamp((time - line.At) / Math.Max(0.05, lineEnd - line.At), 0, 1);
 
@@ -412,6 +603,7 @@ namespace Ahenk.UI.LyricsEngine
                     {
                         // Explicit end reached -> inter-word or trailing release/silence; strictly NOT active!
                         ActiveWordIndex = -1;
+                        IsInVocalGap = true;
                         CurrentWord = "";
                         WordStart = 0;
                         WordEnd = 0;
@@ -438,6 +630,8 @@ namespace Ahenk.UI.LyricsEngine
                 }
                 else
                 {
+                    ActiveWordIndex = -1;
+                    IsInVocalGap = true;
                     PlaybackPhase = LyricPlaybackPhase.Entering;
                     NextWord = (line.Words[0].Text ?? "").Trim();
                     TimeUntilNextWord = Math.Max(0, line.Words[0].At - time);
@@ -529,7 +723,11 @@ namespace Ahenk.UI.LyricsEngine
             LyricStyleId.Minimal,
             LyricStyleId.VelvetFlow,
             LyricStyleId.PrismFocus,
-            LyricStyleId.HorizonStories
+            LyricStyleId.HorizonStories,
+            LyricStyleId.Messenger,
+            LyricStyleId.CodeFlow,
+            LyricStyleId.KineticType,
+            LyricStyleId.Editorial
         };
 
         public static LyricStyleId ParseStyle(string name)
@@ -565,6 +763,10 @@ namespace Ahenk.UI.LyricsEngine
                 return LyricStyleId.PrismFocus;
             if (string.Equals(name, "HorizonStories", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Horizon Stories", StringComparison.OrdinalIgnoreCase))
                 return LyricStyleId.HorizonStories;
+            if (string.Equals(name, "Messenger", StringComparison.OrdinalIgnoreCase)) return LyricStyleId.Messenger;
+            if (string.Equals(name, "CodeFlow", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Code Flow", StringComparison.OrdinalIgnoreCase)) return LyricStyleId.CodeFlow;
+            if (string.Equals(name, "KineticType", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "Kinetic Type", StringComparison.OrdinalIgnoreCase)) return LyricStyleId.KineticType;
+            if (string.Equals(name, "Editorial", StringComparison.OrdinalIgnoreCase)) return LyricStyleId.Editorial;
             return LyricStyleId.AhenkSignature;
         }
 
@@ -592,6 +794,10 @@ namespace Ahenk.UI.LyricsEngine
                 case LyricStyleId.VelvetFlow: return "Velvet Flow";
                 case LyricStyleId.PrismFocus: return "Prism Focus";
                 case LyricStyleId.HorizonStories: return "Horizon Stories";
+                case LyricStyleId.Messenger: return "Messenger";
+                case LyricStyleId.CodeFlow: return "Code Flow";
+                case LyricStyleId.KineticType: return "Kinetic Type";
+                case LyricStyleId.Editorial: return "Editorial";
                 default: return "AHENK Signature";
             }
         }
@@ -615,6 +821,10 @@ namespace Ahenk.UI.LyricsEngine
                 case LyricStyleId.VelvetFlow: return "Yumuşak ipek şeridi üzerinde merkeze süzülen akışkan kelime sahnesi";
                 case LyricStyleId.PrismFocus: return "Keskin tipografi arkasında kontrollü spektral prizma ışık ayrımı";
                 case LyricStyleId.HorizonStories: return "Çoklu monitör ve ultra geniş ekranlarda çerçeve korumalı yatay hikâye zaman çizelgesi";
+                case LyricStyleId.Messenger: return "Sözler mesaj balonlarıyla yukarı akar";
+                case LyricStyleId.CodeFlow: return "Renkli kod satırları ve hareketli imleç";
+                case LyricStyleId.KineticType: return "Vurguyla büyüyen kelimeler";
+                case LyricStyleId.Editorial: return "Dergi sayfasında akan sözler";
                 default: return "";
             }
         }

@@ -54,7 +54,7 @@ namespace Ahenk.Tests
                 for (int i = 0; i < 60 && events == 0; i++) await Task.Delay(100);
                 if (events == 0) { Console.WriteLine("No session"); return 2; }
                 restorePaused = !service.IsPlaying;
-                if (restorePaused) await service.SendPlaybackAsync("play");
+                if (restorePaused && !currentOnly) await service.SendPlaybackAsync("play");
                 for (int i = 0; i < 40 && !service.IsPlaying; i++) await Task.Delay(100);
                 if (!service.IsPlaying) { Console.WriteLine("Playback unavailable"); return 2; }
                 for (int n = 0; n < (currentOnly ? 1 : 3); n++)
@@ -81,8 +81,8 @@ namespace Ahenk.Tests
                         var tl = session.GetTimelineProperties();
                         double age = (DateTimeOffset.UtcNow - tl.LastUpdatedTime).TotalSeconds;
                         double pos = service.CurrentPosition();
-                        if (service.IsPlaying && age >= 0 && age < 120 && i > 3)
-                            errors.Add(Math.Abs(pos - tl.Position.TotalSeconds - age) * 1000);
+                        if (service.IsPlaying && age >= 0 && age < 120 && i > 3 && service.Length > 0)
+                            errors.Add(Math.Abs(pos - tl.Position.TotalSeconds - age * session.GetPlaybackInfo().PlaybackRate.GetValueOrDefault(1)) * 1000);
                         double lyricTime = pos + (Read<LightSettings>(app,"lighting").GlobalLyricOffsetMs + Read<int>(app,"trackOffsetMs")) / 1000.0;
                         int index = lines.FindLastIndex(l => l.At <= lyricTime);
                         if (index >= 0 && !lines[index].IsSilenceMarker)
@@ -97,9 +97,12 @@ namespace Ahenk.Tests
                     errors.Sort();
                     var doc = Read<LyricDocument>(app, "currentLyrics");
                     var first = doc.Lines.Find(l => !l.IsSilenceMarker && !string.IsNullOrWhiteSpace(l.Text));
-                    Console.WriteLine("First lyric at {0:F2}s", first == null ? -1 : first.At);
+                    Console.WriteLine("First lyric at {0:F2}s; candidates={1}; step={2}", first == null ? -1 : first.At,
+                        Read<int>(app, "lastCandidatesChecked"), Read<string>(app, "lastLookupStep"));
                     Console.WriteLine("Track {0} events={1} detectMs={2} readyMs={3} type={4} confidence={5} cache={6} http={7} samples={8} p95Ms={9:F0} activeLines={10} duration={11:F0} pos={12:F1}",
-                        n+1, events, n == 0 ? 0 : detected-command, ready, doc.TimingKind, doc.MatchConfidence,
+                        n+1, events, n == 0 ? 0 : detected-command, ready, doc.TimingKind,
+                        Read<bool>(app,"lastCacheHit") && doc.MatchConfidence == LyricMatchConfidence.Rejected
+                            ? "UnknownCached" : doc.MatchConfidence.ToString(),
                         Read<bool>(app,"lastCacheHit"), Read<int>(app,"lastHttpStatusCode"), errors.Count,
                         errors.Count == 0 ? -1 : errors[(errors.Count-1)*95/100], indices.Count, service.Length, service.CurrentPosition());
                     Console.WriteLine("Render timing={0} sampledWords={1}", Read<LyricTimingKind>(app,"activeTimingKind"), words.Count);
@@ -111,7 +114,7 @@ namespace Ahenk.Tests
             finally
             {
                 timer.Stop();
-                if (restorePaused && service.IsPlaying)
+                if (!currentOnly && restorePaused && service.IsPlaying)
                 {
                     var frame = new DispatcherFrame();
                     var pause = service.SendPlaybackAsync("pause");

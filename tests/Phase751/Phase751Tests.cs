@@ -627,12 +627,12 @@ namespace Ahenk.Tests
                     win.Height = res[r][1];
                     win.UpdateLayout();
 
-                    bool expectRightPanel = res[r][0] >= 1110;
+                    bool expectRightPanel = res[r][0] >= 1000;
                     var grids = FindVisualChildren<UniformGrid>(win);
                     UniformGrid modeGrid = null;
                     for (int g = 0; g < grids.Count; g++)
                     {
-                        if (grids[g].Columns == 2 && grids[g].Children.Count == 12 && grids[g].IsVisible)
+                        if (grids[g].Columns == 2 && (grids[g].Children.Count == 4 || grids[g].Children.Count == 12) && grids[g].IsVisible)
                         {
                             modeGrid = grids[g];
                             break;

@@ -248,6 +248,25 @@ namespace Ahenk.Tests
             root.UpdateLayout(); rtb.Clear(); rtb.Render(root);
             Assert.That(!host.IsCoverTransitioning, "4.5.1.2 Null cover clears state cleanly without crash");
 
+            foreach (string style in Ahenk.App.TrackTransitionController.AllTransitionStyles)
+            {
+                settings.TrackTransitionStyle = style;
+                host.Sync(doc.Lines, doc.TimingKind, 5, 0, false, null, settings, covC, "Late", "Artist", false, false, 3);
+                root.UpdateLayout(); rtb.Clear(); rtb.Render(root);
+                Assert.That(host.IsCoverTransitioning, "Late album cover animates while paused: " + style);
+                double duration = Ahenk.App.TrackTransitionController.ResolveDurationMs(style, false) / 1000.0;
+                for (int tick = 1; tick <= 2; tick++)
+                {
+                    monoSec += duration * .51;
+                    host.Sync(doc.Lines, doc.TimingKind, 5, 0, false, null, settings, covC, "Late", "Artist", false, false, 3);
+                    root.UpdateLayout(); rtb.Clear(); rtb.Render(root);
+                    Assert.That(host.IsCoverTransitioning == (tick == 1), "Album transition lifetime: " + style + " tick " + tick);
+                }
+                host.Sync(doc.Lines, doc.TimingKind, 5, 0, false, null, settings, null, "Next", "Artist", false, false, 3);
+                root.UpdateLayout(); rtb.Clear(); rtb.Render(root);
+            }
+            settings.TrackTransitionStyle = "Automatic";
+
             for (int k = 0; k < 100; k++)
             {
                 monoSec += 0.05;

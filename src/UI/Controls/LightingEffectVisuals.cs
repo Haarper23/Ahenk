@@ -233,4 +233,157 @@ namespace Ahenk.UI.Controls
             dc.DrawEllipse(g, null, new Point(cx, cy), rx, ry);
         }
     }
+
+    // Shared 24 FPS live animated effect preview for Quick Controls & Light Studio cards (Phase 9.9.7).
+    // Only ticks while at least one preview is visible & hovered/selected; honors ReducedMotion & cleans up on Unloaded.
+    internal sealed class AnimatedEffectPreview : FrameworkElement
+    {
+        static readonly List<AnimatedEffectPreview> ActiveInstances = new List<AnimatedEffectPreview>();
+        static System.Windows.Threading.DispatcherTimer sharedTimer;
+        static double sharedPhaseSec;
+
+        readonly string modeName;
+        readonly Color c1;
+        readonly Color c2;
+        bool isAnimating;
+        bool reducedMotion;
+        double localPhase;
+
+        public string ModeName { get { return modeName; } }
+
+        public AnimatedEffectPreview(string mode)
+        {
+            modeName = mode ?? "Music Sync";
+            var desc = LightingEffectVisuals.GetDescriptor(modeName);
+            c1 = desc.PrimaryTint;
+            c2 = desc.SecondaryTint;
+            Height = 29;
+            ClipToBounds = true;
+            IsHitTestVisible = false;
+            Unloaded += delegate { SetAnimating(false); };
+        }
+
+        public void SetReducedMotion(bool reduced)
+        {
+            reducedMotion = reduced;
+            if (reduced) SetAnimating(false);
+        }
+
+        public void SetAnimating(bool animate)
+        {
+            bool want = animate && !reducedMotion && !string.Equals(modeName, "Static", StringComparison.OrdinalIgnoreCase);
+            if (isAnimating == want) return;
+            isAnimating = want;
+            if (want)
+            {
+                if (!ActiveInstances.Contains(this)) ActiveInstances.Add(this);
+                EnsureTimer();
+            }
+            else
+            {
+                ActiveInstances.Remove(this);
+                StopTimerIfIdle();
+            }
+        }
+
+        internal void SetPhaseForTest(double phaseSec)
+        {
+            localPhase = phaseSec;
+            InvalidateVisual();
+        }
+
+        static void EnsureTimer()
+        {
+            if (sharedTimer != null) return;
+            sharedTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(42) }; // ~24 FPS
+            sharedTimer.Tick += delegate
+            {
+                sharedPhaseSec += 0.042;
+                for (int i = ActiveInstances.Count - 1; i >= 0; i--)
+                {
+                    var inst = ActiveInstances[i];
+                    if (!inst.IsVisible)
+                    {
+                        inst.isAnimating = false;
+                        ActiveInstances.RemoveAt(i);
+                        continue;
+                    }
+                    inst.localPhase = sharedPhaseSec;
+                    inst.InvalidateVisual();
+                }
+                StopTimerIfIdle();
+            };
+            sharedTimer.Start();
+        }
+
+        static void StopTimerIfIdle()
+        {
+            if (ActiveInstances.Count == 0 && sharedTimer != null)
+            {
+                sharedTimer.Stop();
+                sharedTimer = null;
+            }
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth > 2 ? ActualWidth : 72.0;
+            double h = ActualHeight > 2 ? ActualHeight : 29.0;
+            dc.DrawRoundedRectangle(AhenkDesignSystem.FrozenBrush(Color.FromRgb(8, 10, 15)), null, new Rect(0, 0, w, h), 5, 5);
+
+            double p = localPhase;
+            if (string.Equals(modeName, "Spectrum", StringComparison.OrdinalIgnoreCase))
+            {
+                int bars = 9;
+                double bw = Math.Max(2.5, (w - 14) / bars - 2.0);
+                for (int i = 0; i < bars; i++)
+                {
+                    double amp = 0.28 + 0.65 * Math.Abs(Math.Sin(p * 3.2 + i * 0.72));
+                    double bh = Math.Max(4.0, (h - 6.0) * amp);
+                    Color col = i % 2 == 0 ? c1 : c2;
+                    dc.DrawRoundedRectangle(AhenkDesignSystem.FrozenBrush(col, 0.88), null,
+                        new Rect(7 + i * (bw + 2.0), h - 3.0 - bh, bw, bh), 1.5, 1.5);
+                }
+            }
+            else if (string.Equals(modeName, "Aurora", StringComparison.OrdinalIgnoreCase) || string.Equals(modeName, "Silk Current", StringComparison.OrdinalIgnoreCase))
+            {
+                double shift = Math.Sin(p * 1.8) * (w * 0.16);
+                DrawOrb(dc, w * 0.32 + shift, h * 0.48, w * 0.34, h * 0.52, c1, 0.78);
+                DrawOrb(dc, w * 0.68 - shift, h * 0.56, w * 0.34, h * 0.48, c2, 0.72);
+            }
+            else if (string.Equals(modeName, "Eclipse", StringComparison.OrdinalIgnoreCase))
+            {
+                double ang = p * 2.1;
+                double cx = w * 0.5, cy = h * 0.5;
+                dc.DrawEllipse(null, new Pen(AhenkDesignSystem.FrozenBrush(c1, 0.82), 2.0), new Point(cx, cy), 9.5, 9.5);
+                dc.DrawEllipse(AhenkDesignSystem.FrozenBrush(c2, 0.95), null, new Point(cx + Math.Cos(ang) * 9.5, cy + Math.Sin(ang) * 9.5), 2.6, 2.6);
+                dc.DrawEllipse(AhenkDesignSystem.FrozenBrush(Color.FromRgb(5, 6, 9)), null, new Point(cx, cy), 7.2, 7.2);
+            }
+            else if (string.Equals(modeName, "Photon", StringComparison.OrdinalIgnoreCase) || string.Equals(modeName, "Chromatic Tide", StringComparison.OrdinalIgnoreCase))
+            {
+                double t1 = ((p * 0.55) % 1.0) * (w - 16) + 8;
+                double t2 = (((p * 0.55) + 0.5) % 1.0) * (w - 16) + 8;
+                DrawOrb(dc, t1, h * 0.45, 12, 7, c1, 0.9);
+                DrawOrb(dc, t2, h * 0.58, 12, 7, c2, 0.85);
+            }
+            else
+            {
+                // Music Sync, Bass Pulse, Nebula, Horizon, Velvet, Static
+                double pulse = string.Equals(modeName, "Static", StringComparison.OrdinalIgnoreCase) ? 1.0 : (0.78 + 0.26 * Math.Sin(p * 3.6));
+                double drift = string.Equals(modeName, "Static", StringComparison.OrdinalIgnoreCase) ? 0.0 : Math.Sin(p * 1.4) * 7.0;
+                DrawOrb(dc, w * 0.30 + drift, h * 0.5, 16 * pulse, 10 * pulse, c1, 0.82);
+                DrawOrb(dc, w * 0.72 - drift, h * 0.48, 16 * pulse, 10 * pulse, c2, 0.78);
+                dc.DrawEllipse(null, new Pen(AhenkDesignSystem.FrozenBrush(Colors.White, 0.38 * pulse), 1.1), new Point(w * 0.5, h * 0.5), 10 * pulse, 6 * pulse);
+            }
+        }
+
+        static void DrawOrb(DrawingContext dc, double cx, double cy, double rx, double ry, Color c, double opacity)
+        {
+            var g = new RadialGradientBrush(
+                Color.FromArgb((byte)Math.Max(0, Math.Min(255, (int)Math.Round(255 * opacity))), c.R, c.G, c.B),
+                Color.FromArgb(0, c.R, c.G, c.B));
+            g.Freeze();
+            dc.DrawEllipse(g, null, new Point(cx, cy), Math.Max(1.0, rx), Math.Max(1.0, ry));
+        }
+    }
 }

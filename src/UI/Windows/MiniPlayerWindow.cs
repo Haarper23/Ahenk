@@ -54,7 +54,9 @@ namespace Ahenk.UI.Windows
             Top = Math.Max(20, SystemParameters.WorkArea.Bottom - 210);
 
             shell.Padding = new Thickness(12);
+            shell.Background = AhenkDesignSystem.FrozenBrush(AhenkTokens.SurfacePrimary, 0.96);
             shell.BorderBrush = AhenkDesignSystem.FrozenBrush(AhenkTokens.DefaultAccent, 0.35);
+            AhenkDesignSystem.ApplyDarkThemeResources(this, AhenkTokens.DefaultAccent);
             shell.Child = root;
             Content = shell;
 

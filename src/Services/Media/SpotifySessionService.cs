@@ -10,6 +10,24 @@ using Windows.Media.Control;
 
 namespace Ahenk.Services.Media
 {
+    internal enum SpotifySessionState
+    {
+        Disconnected,
+        Discovering,
+        Connected,
+        Playing,
+        Paused,
+        Recovering
+    }
+
+    internal sealed class SessionCandidateInfo
+    {
+        public string SourceAppId { get; set; }
+        public bool IsPlaying { get; set; }
+        public bool HasTitle { get; set; }
+        public bool IsLikelyNonMusic { get; set; }
+    }
+
     internal sealed class SpotifySessionService : IDisposable
     {
         readonly Dispatcher dispatcher;
@@ -29,12 +47,15 @@ namespace Ahenk.Services.Media
                 sample == priorSample && duration == priorDuration;
         }
         long sessionGeneration;
+        long durationResolvedGeneration = -1;
         bool busy;
         bool pollQueued;
         int missingPolls;
         string lastIdle;
         long coverGeneration = -1, loadingCover = -1;
         DateTime nextCoverAttempt;
+        DateTime nextRecoveryPollUtc = DateTime.MinValue;
+        int recoveryAttempts;
         bool commandPending;
         bool disposed;
 
@@ -45,6 +66,11 @@ namespace Ahenk.Services.Media
         public double Length { get; private set; }
         public bool IsPlaying { get; private set; }
         public bool HasSession { get { return session != null; } }
+        public SpotifySessionState SessionState { get; private set; }
+        public string ActiveSessionSourceId { get; private set; }
+        public string PreferredSessionSourceId { get; set; }
+        public string LastVerifiedSessionSourceId { get; private set; }
+        public int SubscriptionCount { get; private set; }
         public bool CanToggle { get; private set; }
         public bool CanSeek { get; private set; }
         public bool CanSkipPrevious { get; private set; }
@@ -53,11 +79,51 @@ namespace Ahenk.Services.Media
         public PlaybackClock Clock { get { return clock; } }
         public long DiscontinuityGeneration { get { return clock.DiscontinuityGeneration; } }
 
+        internal static bool IsSpotifySourceAppId(string aumid)
+        {
+            return !string.IsNullOrWhiteSpace(aumid) && aumid.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Priority: 1. user preferred Spotify session, 2. active Playing Spotify session,
+        // 3. previously verified Paused Spotify session, 4. any Spotify session with title / fallback.
+        // Never silently chooses non-Spotify browser/YouTube sessions.
+        internal static int SelectBestSessionIndex(
+            System.Collections.Generic.IList<SessionCandidateInfo> candidates,
+            string preferredSourceId,
+            string lastVerifiedSourceId)
+        {
+            if (candidates == null || candidates.Count == 0) return -1;
+            int bestIdx = -1;
+            int bestRank = -1;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var c = candidates[i];
+                if (c == null || !IsSpotifySourceAppId(c.SourceAppId) || c.IsLikelyNonMusic) continue;
+
+                int rank = 10;
+                if (!string.IsNullOrEmpty(preferredSourceId) && string.Equals(c.SourceAppId, preferredSourceId, StringComparison.OrdinalIgnoreCase))
+                    rank += 1000;
+                if (c.IsPlaying)
+                    rank += 200;
+                if (!string.IsNullOrEmpty(lastVerifiedSourceId) && string.Equals(c.SourceAppId, lastVerifiedSourceId, StringComparison.OrdinalIgnoreCase))
+                    rank += 80;
+                if (c.HasTitle)
+                    rank += 20;
+
+                if (rank > bestRank)
+                {
+                    bestRank = rank;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
         public event Action ClockUpdated;
         public event Action<string> StatusChanged;
         public event Action<string, string, string, double> TrackChanged;
         public event Action<double> DurationResolved;
-        public event Action<BitmapImage> CoverLoaded;
+        public event Action<BitmapImage, long, string> CoverLoaded;
         public event Action<string> BecameIdle;
 
         long lastProcCheckTick;
@@ -140,6 +206,8 @@ namespace Ahenk.Services.Media
             nextCoverAttempt = DateTime.MinValue;
             Watch(null);
             session = null;
+            ActiveSessionSourceId = "";
+            SessionState = SpotifySessionState.Disconnected;
             CanToggle = CanSeek = CanSkipPrevious = CanSkipNext = false;
             Length = 0;
             Key = Artist = Title = Album = "";
@@ -150,28 +218,69 @@ namespace Ahenk.Services.Media
         public async void Poll()
         {
             if (disposed) return;
+            if (DateTime.UtcNow < nextRecoveryPollUtc) return;
             if (busy) { pollQueued = true; return; }
             busy = true;
             long requested = sessionGeneration;
             try
             {
+                if (SessionState == SpotifySessionState.Disconnected)
+                    SessionState = SpotifySessionState.Discovering;
+
                 if (manager == null)
                     manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
                 if (disposed || requested != sessionGeneration) return;
 
-                session = manager.GetSessions()
-                    .Where(s => s.SourceAppUserModelId.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0)
-                    .OrderByDescending(s => s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
-                    .FirstOrDefault();
+                var rawSessions = manager.GetSessions();
+                var candidateInfos = new System.Collections.Generic.List<SessionCandidateInfo>();
+                var candidateSessions = new System.Collections.Generic.List<GlobalSystemMediaTransportControlsSession>();
+                if (rawSessions != null)
+                {
+                    foreach (var s in rawSessions)
+                    {
+                        if (s == null) continue;
+                        var info = new SessionCandidateInfo
+                        {
+                            SourceAppId = s.SourceAppUserModelId ?? "",
+                            IsPlaying = false,
+                            HasTitle = false
+                        };
+                        try
+                        {
+                            var pb = s.GetPlaybackInfo();
+                            info.IsPlaying = pb != null && pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                        }
+                        catch (Exception) { }
+                        candidateInfos.Add(info);
+                        candidateSessions.Add(s);
+                    }
+                }
+
+                int chosenIdx = SelectBestSessionIndex(candidateInfos, PreferredSessionSourceId, LastVerifiedSessionSourceId);
+                session = chosenIdx >= 0 ? candidateSessions[chosenIdx] : null;
 
                 if (session == null)
                 {
-                    if (Key.Length > 0 && ++missingPolls < 2) return;
+                    if (Key.Length > 0 && ++missingPolls < 2)
+                    {
+                        SessionState = SpotifySessionState.Recovering;
+                        return;
+                    }
                     if (Key.Length > 0 || watched != null)
                         Reset();
+                    SessionState = SpotifySessionState.Disconnected;
+                    recoveryAttempts = Math.Min(6, recoveryAttempts + 1);
+                    if (recoveryAttempts > 2)
+                        nextRecoveryPollUtc = DateTime.UtcNow.AddMilliseconds(Math.Min(4000, 350 * recoveryAttempts));
                     NotifyIdle("Spotify masaüstünden bir şarkı başlat.");
                     return;
                 }
+
+                recoveryAttempts = 0;
+                nextRecoveryPollUtc = DateTime.MinValue;
+                ActiveSessionSourceId = session.SourceAppUserModelId ?? "";
+                LastVerifiedSessionSourceId = ActiveSessionSourceId;
+                SessionState = SpotifySessionState.Connected;
 
                 var media = await session.TryGetMediaPropertiesAsync();
                 if (disposed || requested != sessionGeneration) return;
@@ -208,6 +317,7 @@ namespace Ahenk.Services.Media
                     Album = normAlbum;
                 }
                 ReadClock(timeline, playback, isNewTrack, activeGen);
+                SessionState = IsPlaying ? SpotifySessionState.Playing : SpotifySessionState.Paused;
                 missingPolls = 0;
                 lastIdle = null;
                 var trackHandler = TrackChanged;
@@ -215,14 +325,17 @@ namespace Ahenk.Services.Media
 
                 if (media.Thumbnail != null && coverGeneration != activeGen && loadingCover != activeGen &&
                     DateTime.UtcNow >= nextCoverAttempt)
-                    LoadCover(media.Thumbnail, activeGen);
+                    LoadCover(media.Thumbnail, activeGen, next);
             }
             catch (Exception)
             {
                 if (disposed || requested != sessionGeneration) return;
+                SessionState = SpotifySessionState.Recovering;
                 if (Key.Length > 0 && ++missingPolls < 3) return;
                 if (Key.Length > 0 || watched != null) Reset();
                 manager = null;
+                recoveryAttempts = Math.Min(6, recoveryAttempts + 1);
+                nextRecoveryPollUtc = DateTime.UtcNow.AddMilliseconds(Math.Min(4000, 400 * recoveryAttempts));
                 NotifyIdle("Spotify medya bilgisi alınamadı. Yeniden bağlanılıyor…");
             }
             finally
@@ -236,7 +349,7 @@ namespace Ahenk.Services.Media
             }
         }
 
-        async void LoadCover(Windows.Storage.Streams.IRandomAccessStreamReference thumbnail, long activeGen)
+        async void LoadCover(Windows.Storage.Streams.IRandomAccessStreamReference thumbnail, long activeGen, string trackKey)
         {
             loadingCover = activeGen;
             try
@@ -258,7 +371,7 @@ namespace Ahenk.Services.Media
                         if (disposed || activeGen != sessionGeneration) return;
                         coverGeneration = activeGen;
                         var coverHandler = CoverLoaded;
-                        if (coverHandler != null) coverHandler(bmp);
+                        if (coverHandler != null) coverHandler(bmp, activeGen, trackKey);
                     }
             }
             catch (Exception)
@@ -360,6 +473,7 @@ namespace Ahenk.Services.Media
                 watched.TimelinePropertiesChanged -= TimelineChanged;
                 watched.PlaybackInfoChanged -= PlaybackChanged;
                 watched.MediaPropertiesChanged -= MetadataChanged;
+                SubscriptionCount = Math.Max(0, SubscriptionCount - 1);
             }
             watched = next;
             lastSample = double.NaN;
@@ -368,6 +482,7 @@ namespace Ahenk.Services.Media
                 watched.TimelinePropertiesChanged += TimelineChanged;
                 watched.PlaybackInfoChanged += PlaybackChanged;
                 watched.MediaPropertiesChanged += MetadataChanged;
+                SubscriptionCount++;
             }
         }
 
@@ -387,66 +502,185 @@ namespace Ahenk.Services.Media
             ScheduleClock(s, sessionGeneration);
         }
 
+        internal struct PlaybackClockSample
+        {
+            public bool HasTimeline;
+            public bool HasPlaybackInfo;
+            public bool HasControls;
+            public bool IsPlaying;
+            public double PlaybackRate;
+            public double PositionSeconds;
+            public double EndTimeSeconds;
+            public DateTimeOffset LastUpdatedTime;
+            public bool CanSeek;
+            public bool CanPlay;
+            public bool CanPause;
+            public bool CanSkipPrevious;
+            public bool CanSkipNext;
+        }
+
+        internal static PlaybackClockSample CaptureSampleSafe(
+            GlobalSystemMediaTransportControlsSessionTimelineProperties tl,
+            GlobalSystemMediaTransportControlsSessionPlaybackInfo info)
+        {
+            var s = new PlaybackClockSample();
+            if (info != null)
+            {
+                s.HasPlaybackInfo = true;
+                s.IsPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                double rate = info.PlaybackRate.GetValueOrDefault(1.0);
+                s.PlaybackRate = (double.IsNaN(rate) || double.IsInfinity(rate) || rate <= 0.05 || rate > 4.0) ? 1.0 : rate;
+                var caps = info.Controls;
+                if (caps != null)
+                {
+                    s.HasControls = true;
+                    s.CanSeek = caps.IsPlaybackPositionEnabled;
+                    s.CanPlay = caps.IsPlayEnabled;
+                    s.CanPause = caps.IsPauseEnabled;
+                    s.CanSkipPrevious = caps.IsPreviousEnabled;
+                    s.CanSkipNext = caps.IsNextEnabled;
+                }
+            }
+            else
+            {
+                s.PlaybackRate = 1.0;
+            }
+            if (tl != null)
+            {
+                s.HasTimeline = true;
+                double pos = tl.Position.TotalSeconds;
+                double end = tl.EndTime.TotalSeconds;
+                s.PositionSeconds = (double.IsNaN(pos) || double.IsInfinity(pos) || pos < 0) ? 0.0 : pos;
+                s.EndTimeSeconds = (double.IsNaN(end) || double.IsInfinity(end) || end < 0) ? 0.0 : end;
+                s.LastUpdatedTime = tl.LastUpdatedTime;
+            }
+            return s;
+        }
+
         void ScheduleClock(GlobalSystemMediaTransportControlsSession s, long capturedGen)
         {
-            if (dispatcher.HasShutdownStarted) return;
+            if (disposed || s == null || dispatcher.HasShutdownStarted) return;
             dispatcher.BeginInvoke(new Action(delegate
             {
-                if (!disposed && s == watched && capturedGen == sessionGeneration)
+                if (disposed || s != watched || capturedGen != sessionGeneration) return;
+                try
                 {
-                    try
+                    GlobalSystemMediaTransportControlsSessionTimelineProperties tl = null;
+                    GlobalSystemMediaTransportControlsSessionPlaybackInfo info = null;
+                    try { tl = s.GetTimelineProperties(); }
+                    catch (COMException) { }
+                    catch (ObjectDisposedException) { return; }
+                    catch (InvalidOperationException) { return; }
+
+                    try { info = s.GetPlaybackInfo(); }
+                    catch (COMException) { }
+                    catch (ObjectDisposedException) { return; }
+                    catch (InvalidOperationException) { return; }
+
+                    if (ApplyClockSample(CaptureSampleSafe(tl, info), false, capturedGen))
                     {
-                        ReadClock(s.GetTimelineProperties(), s.GetPlaybackInfo(), false, capturedGen);
                         var handler = ClockUpdated;
                         if (handler != null) handler();
                     }
-                    catch (COMException) { }
                 }
+                catch (COMException) { }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
             }));
         }
 
         void ReadClock(GlobalSystemMediaTransportControlsSessionTimelineProperties tl,
             GlobalSystemMediaTransportControlsSessionPlaybackInfo info, bool newTrack, long generation)
         {
-            bool running = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            double speed = info.PlaybackRate.GetValueOrDefault(1);
-            double sample = tl.Position.TotalSeconds;
-            double endLen = tl.EndTime.TotalSeconds;
+            ApplyClockSample(CaptureSampleSafe(tl, info), newTrack, generation);
+        }
+
+        internal bool ApplyClockSample(PlaybackClockSample sample, bool newTrack, long generation)
+        {
+            if (disposed || generation != sessionGeneration) return false;
+
+            // Both WinRT properties transiently null during paused track switch: never crash, never leak old track time or Length.
+            if (!sample.HasTimeline && !sample.HasPlaybackInfo)
+            {
+                if (newTrack)
+                {
+                    Length = 0;
+                    durationResolvedGeneration = -1;
+                    clock.ResetForTrack(Key, 0, generation);
+                    clock.InitializeSynthetic(generation, 0, false, 1.0, 0);
+                    waitingForTimeline = true;
+                    IsPlaying = false;
+                }
+                return false;
+            }
+
+            bool running = sample.HasPlaybackInfo ? sample.IsPlaying : (newTrack ? false : IsPlaying);
+            double speed = sample.HasPlaybackInfo
+                ? ((double.IsNaN(sample.PlaybackRate) || double.IsInfinity(sample.PlaybackRate) || sample.PlaybackRate <= 0.05 || sample.PlaybackRate > 4.0) ? 1.0 : sample.PlaybackRate)
+                : (clock.Rate > 0.05 && clock.Rate <= 4.0 ? clock.Rate : 1.0);
+
+            if (!sample.HasTimeline)
+            {
+                if (newTrack)
+                {
+                    Length = 0;
+                    durationResolvedGeneration = -1;
+                    clock.ResetForTrack(Key, 0, generation);
+                    clock.InitializeSynthetic(generation, 0, running, speed, 0);
+                }
+                else if (running != IsPlaying || Math.Abs(clock.Rate - speed) > 1e-9)
+                {
+                    clock.InitializeSynthetic(generation, clock.GetPosition(), running, speed, Length);
+                }
+                waitingForTimeline = true;
+                IsPlaying = running;
+                return true;
+            }
+
+            double samplePos = (double.IsNaN(sample.PositionSeconds) || double.IsInfinity(sample.PositionSeconds) || sample.PositionSeconds < 0) ? 0.0 : sample.PositionSeconds;
+            double endLen = (double.IsNaN(sample.EndTimeSeconds) || double.IsInfinity(sample.EndTimeSeconds) || sample.EndTimeSeconds < 0) ? 0.0 : sample.EndTimeSeconds;
 
             // SMTC can publish the new title before replacing the previous timeline.
-            bool stale = IsPreviousTimeline(newTrack || waitingForTimeline, tl.LastUpdatedTime,
-                sample, endLen, lastStamp, lastSample, lastDuration);
+            bool stale = IsPreviousTimeline(newTrack || waitingForTimeline, sample.LastUpdatedTime,
+                samplePos, endLen, lastStamp, lastSample, lastDuration);
             if (newTrack) clock.ResetForTrack(Key, stale ? 0 : endLen, generation);
             if (stale)
             {
                 endLen = 0;
                 if (newTrack || running != IsPlaying)
                 {
-                    var now = DateTimeOffset.UtcNow;
-                    clock.SyncExternal(generation, newTrack ? 0 : clock.GetPosition(), now, now, running, speed, 0);
+                    clock.InitializeSynthetic(generation, newTrack ? 0 : clock.GetPosition(), running, speed, 0);
                 }
             }
 
             double previousLength = Length;
-            if (!stale && (waitingForTimeline || newTrack || sample != lastSample || tl.LastUpdatedTime != lastStamp || running != IsPlaying || endLen != Length))
+            if (!stale && (waitingForTimeline || newTrack || samplePos != lastSample || sample.LastUpdatedTime != lastStamp || running != IsPlaying || endLen != Length || Math.Abs(clock.Rate - speed) > 1e-9))
             {
-                clock.SyncExternal(generation, sample, tl.LastUpdatedTime, DateTimeOffset.UtcNow, running, speed, endLen);
-                lastStamp = tl.LastUpdatedTime;
-                lastSample = sample;
-                lastDuration = endLen;
+                if (clock.SyncExternal(generation, samplePos, sample.LastUpdatedTime, DateTimeOffset.UtcNow, running, speed, endLen))
+                {
+                    lastStamp = sample.LastUpdatedTime;
+                    lastSample = samplePos;
+                    lastDuration = endLen;
+                }
             }
             waitingForTimeline = stale;
 
             IsPlaying = running;
             Length = endLen;
 
-            var caps = info.Controls;
-            CanSeek = caps.IsPlaybackPositionEnabled;
-            CanToggle = running ? caps.IsPauseEnabled : caps.IsPlayEnabled;
-            CanSkipPrevious = caps.IsPreviousEnabled;
-            CanSkipNext = caps.IsNextEnabled;
-            if (!newTrack && previousLength <= 1 && Length > 5 && DurationResolved != null)
+            if (sample.HasControls)
+            {
+                CanSeek = sample.CanSeek;
+                CanToggle = running ? sample.CanPause : sample.CanPlay;
+                CanSkipPrevious = sample.CanSkipPrevious;
+                CanSkipNext = sample.CanSkipNext;
+            }
+            if (!newTrack && previousLength <= 1 && Length > 5 && durationResolvedGeneration != generation && DurationResolved != null)
+            {
+                durationResolvedGeneration = generation;
                 DurationResolved(Length);
+            }
+            return true;
         }
 
         void NotifyStatus(string message)

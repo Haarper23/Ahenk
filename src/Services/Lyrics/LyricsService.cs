@@ -33,7 +33,7 @@ namespace Ahenk.Services.Lyrics
             catch (Exception) { }
             var client = new HttpClient();
             client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Ahenk/0.5.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Ahenk/" + Ahenk.App.AppVersionInfo.Version);
             return client;
         }
 
@@ -63,6 +63,7 @@ namespace Ahenk.Services.Lyrics
             int lastHttp = 0;
             bool anyNetworkFailure = false;
             bool anyHttpResponse = false;
+            bool parseError = false;
 
             string primaryArtistRaw = ExtractPrimaryArtistRaw(query.Artist);
             string cleanTitle = LyricsMatchScorer.StripVersionNoise(query.Title);
@@ -76,9 +77,10 @@ namespace Ahenk.Services.Lyrics
                 + "&track_name=" + Uri.EscapeDataString(query.Title)
                 + (string.IsNullOrWhiteSpace(query.Album) ? "" : "&album_name=" + Uri.EscapeDataString(query.Album))
                 + durParam;
-            var r1 = await TryFetchStepAsync("Step1:/api/get", getUrl, ct);
+            var r1 = await TryFetchStepAsync("Step1:/api/get", getUrl, ct).ConfigureAwait(false);
             TrackStepOutcome(r1, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
-            int added1 = CollectCandidates(r1.Body, false, seenKeys, candidates, "ExactGet");
+            int added1 = CollectCandidates(r1.Body, false, seenKeys, candidates, "ExactGet", ref parseError);
+            if (parseError) { anyNetworkFailure = true; errors.Add("Step1:/api/get: Bozuk JSON yanıtı"); parseError = false; }
             string stepUsed = added1 > 0 ? "ExactGet" : "";
 
             using (var pending = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -97,30 +99,32 @@ namespace Ahenk.Services.Lyrics
                         + durParam;
                     var normalized = TryFetchStepAsync("Step2:/api/get(norm)", normUrl, ct);
                     // Overlap only slow fallbacks. Keep the more specific lookup first in scoring.
-                    if (!normalized.IsCompleted && await Task.WhenAny(normalized, Task.Delay(180, ct)) != normalized)
+                    if (!normalized.IsCompleted && await Task.WhenAny(normalized, Task.Delay(180, ct)).ConfigureAwait(false) != normalized)
                     {
                         ct.ThrowIfCancellationRequested();
                         search = TryFetchStepAsync("Step3:/api/search", searchUrl, pending.Token);
                     }
-                    var r2 = await normalized;
+                    var r2 = await normalized.ConfigureAwait(false);
                     TrackStepOutcome(r2, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
-                    int added2 = CollectCandidates(r2.Body, false, seenKeys, candidates, "NormalizedGet");
+                    int added2 = CollectCandidates(r2.Body, false, seenKeys, candidates, "NormalizedGet", ref parseError);
+                    if (parseError) { anyNetworkFailure = true; errors.Add("Step2:/api/get(norm): Bozuk JSON yanıtı"); parseError = false; }
                     if (added2 > 0 && string.IsNullOrEmpty(stepUsed)) stepUsed = "NormalizedGet";
                 }
 
                 // Step 3: /api/search by full artist + clean title
                 if (!HasGoodAcceptedCandidate(query, candidates))
                 {
-                    var r3 = await (search ?? TryFetchStepAsync("Step3:/api/search", searchUrl, ct));
+                    var r3 = await (search ?? TryFetchStepAsync("Step3:/api/search", searchUrl, ct)).ConfigureAwait(false);
                     TrackStepOutcome(r3, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
-                    int added3 = CollectCandidates(r3.Body, true, seenKeys, candidates, "ArtistTitleSearch");
+                    int added3 = CollectCandidates(r3.Body, true, seenKeys, candidates, "ArtistTitleSearch", ref parseError);
+                    if (parseError) { anyNetworkFailure = true; errors.Add("Step3:/api/search: Bozuk JSON yanıtı"); parseError = false; }
                     if (added3 > 0 && string.IsNullOrEmpty(stepUsed)) stepUsed = "ArtistTitleSearch";
                 }
 
                 else if (search != null)
                 {
                     pending.Cancel();
-                    try { await search; }
+                    try { await search.ConfigureAwait(false); }
                     catch (OperationCanceledException) { ct.ThrowIfCancellationRequested(); }
                 }
             }
@@ -131,9 +135,10 @@ namespace Ahenk.Services.Lyrics
             {
                 string searchPrimUrl = "https://lrclib.net/api/search?artist_name=" + Uri.EscapeDataString(primaryArtistRaw)
                     + "&track_name=" + Uri.EscapeDataString(cleanTitle);
-                var r4 = await TryFetchStepAsync("Step4:/api/search(primary)", searchPrimUrl, ct);
+                var r4 = await TryFetchStepAsync("Step4:/api/search(primary)", searchPrimUrl, ct).ConfigureAwait(false);
                 TrackStepOutcome(r4, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
-                int added4 = CollectCandidates(r4.Body, true, seenKeys, candidates, "PrimaryArtistSearch");
+                int added4 = CollectCandidates(r4.Body, true, seenKeys, candidates, "PrimaryArtistSearch", ref parseError);
+                if (parseError) { anyNetworkFailure = true; errors.Add("Step4:/api/search(primary): Bozuk JSON yanıtı"); parseError = false; }
                 if (added4 > 0 && string.IsNullOrEmpty(stepUsed)) stepUsed = "PrimaryArtistSearch";
             }
 
@@ -141,20 +146,51 @@ namespace Ahenk.Services.Lyrics
             if (!HasGoodAcceptedCandidate(query, candidates))
             {
                 string qUrl = "https://lrclib.net/api/search?q=" + Uri.EscapeDataString((primaryArtistRaw + " " + cleanTitle).Trim());
-                var r5 = await TryFetchStepAsync("Step5:/api/search(q)", qUrl, ct);
+                var r5 = await TryFetchStepAsync("Step5:/api/search(q)", qUrl, ct).ConfigureAwait(false);
                 TrackStepOutcome(r5, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
-                int added5 = CollectCandidates(r5.Body, true, seenKeys, candidates, "QueryFallbackSearch");
+                int added5 = CollectCandidates(r5.Body, true, seenKeys, candidates, "QueryFallbackSearch", ref parseError);
+                if (parseError) { anyNetworkFailure = true; errors.Add("Step5:/api/search(q): Bozuk JSON yanıtı"); parseError = false; }
                 if (added5 > 0 && string.IsNullOrEmpty(stepUsed)) stepUsed = "QueryFallbackSearch";
+            }
+
+            // Provider artist filters can miss tracks with additional collaborators. Search by
+            // title only as a last resort, then require the same artist, version and duration.
+            int titleRejected = 0;
+            if (hasDuration && cleanTitle.Length >= 3 && lastHttp == 200
+                && !HasGoodAcceptedCandidate(query, candidates)
+                && !candidates.Exists(c => c.Instrumental && LyricsMatchScorer.ScoreCandidate(query, c).Confidence == LyricMatchConfidence.High))
+            {
+                ct.ThrowIfCancellationRequested();
+                string url = "https://lrclib.net/api/search?track_name=" + Uri.EscapeDataString(cleanTitle);
+                var response = await TryFetchStepAsync("TitleSearch", url, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                TrackStepOutcome(response, errors, ref lastHttp, ref anyNetworkFailure, ref anyHttpResponse);
+                var byTitle = new List<LrclibCandidate>();
+                CollectCandidates(response.Body, true, new HashSet<string>(StringComparer.OrdinalIgnoreCase), byTitle, "TitleSearch", ref parseError);
+                if (parseError) { anyNetworkFailure = true; errors.Add("TitleSearch: Bozuk JSON yanıtı"); parseError = false; }
+                foreach (var candidate in byTitle)
+                {
+                    if (Math.Abs(query.DurationSeconds - candidate.Duration) > 2.0
+                        || LyricsMatchScorer.NormalizeText(LyricsMatchScorer.StripVersionNoise(candidate.TrackName)) != LyricsMatchScorer.NormalizeText(cleanTitle)
+                        || LyricsMatchScorer.NormalizePrimaryArtist(candidate.ArtistName) != LyricsMatchScorer.NormalizePrimaryArtist(query.Artist)
+                        || LyricsMatchScorer.ScoreCandidate(query, candidate).Confidence != LyricMatchConfidence.High)
+                    {
+                        titleRejected++;
+                        continue;
+                    }
+                    if (AddUniqueCandidate(candidate, seenKeys, candidates) && string.IsNullOrEmpty(stepUsed))
+                        stepUsed = "TitleSearch";
+                }
             }
 
             empty.LastHttpStatusCode = lastHttp;
             empty.LookupStepUsed = stepUsed;
-            empty.CandidatesChecked = candidates.Count;
-            empty.NetworkError = anyNetworkFailure && !anyHttpResponse;
+            empty.CandidatesChecked = candidates.Count + titleRejected;
+            empty.NetworkError = anyNetworkFailure;
 
             if (candidates.Count == 0)
             {
-                empty.LastErrorDetail = errors.Count > 0
+                empty.LastErrorDetail = titleRejected > 0 ? "Başlık aramasındaki " + titleRejected + " kayıt sanatçı, sürüm veya süre ile uyuşmadı." : errors.Count > 0
                     ? string.Join(" | ", errors.ToArray())
                     : (empty.NetworkError ? "İnternet bağlantısı veya TLS hatası." : "LRCLIB eşleşme döndürmedi (404/boş).");
                 return empty;
@@ -183,7 +219,9 @@ namespace Ahenk.Services.Lyrics
                 int timed = string.IsNullOrWhiteSpace(a.Candidate.SyncedLyrics).CompareTo(string.IsNullOrWhiteSpace(b.Candidate.SyncedLyrics));
                 return timed != 0 ? timed : b.Score.CompareTo(a.Score);
             });
-            var best = scored[0];
+            bool isAmbiguous;
+            var deduped = LyricsMatchScorer.DeduplicateScoredCandidates(scored);
+            var best = LyricsMatchScorer.SelectBestWithAmbiguity(deduped, out isAmbiguous);
             var doc = BuildDocumentFromCandidate(best.Candidate, best.Confidence);
             doc.ProviderName = Name;
 
@@ -196,12 +234,15 @@ namespace Ahenk.Services.Lyrics
                 LastHttpStatusCode = lastHttp,
                 LookupStepUsed = best.Candidate.LookupStep,
                 NetworkError = false,
-                CandidatesChecked = candidates.Count,
+                IsAmbiguous = isAmbiguous,
+                CandidatesChecked = candidates.Count + titleRejected,
                 LastErrorDetail = errors.Count > 0 ? string.Join(" | ", errors.ToArray()) : ""
             };
 
-            for (int i = 1; i < scored.Count && i < 6; i++)
-                result.Alternatives.Add(scored[i]);
+            // When Ambiguous, include the #1 recommended candidate at index 0 so the user can actually choose it!
+            int startAlt = isAmbiguous ? 0 : 1;
+            for (int i = startAlt; i < deduped.Count && result.Alternatives.Count < 6; i++)
+                result.Alternatives.Add(deduped[i]);
 
             return result;
         }
@@ -237,17 +278,20 @@ namespace Ahenk.Services.Lyrics
             if (res.StatusCode > 0)
             {
                 lastHttp = res.StatusCode;
-                anyHttpResp = true;
+                if (res.StatusCode == 429 || res.StatusCode >= 500)
+                    anyNetFail = true;
+                else
+                    anyHttpResp = true;
             }
             if (!string.IsNullOrEmpty(res.ErrorDetail))
             {
                 errors.Add(res.ErrorDetail);
-                if (res.StatusCode == 0)
+                if (res.StatusCode == 0 || res.StatusCode == 429 || res.StatusCode >= 500)
                     anyNetFail = true;
             }
         }
 
-        static int CollectCandidates(string body, bool isArray, HashSet<string> seenKeys, List<LrclibCandidate> candidates, string lookupStep)
+        static int CollectCandidates(string body, bool isArray, HashSet<string> seenKeys, List<LrclibCandidate> candidates, string lookupStep, ref bool parseError)
         {
             if (string.IsNullOrWhiteSpace(body)) return 0;
             int added = 0;
@@ -261,6 +305,10 @@ namespace Ahenk.Services.Lyrics
                     {
                         var c = ParseCandidate(dict); c.LookupStep = lookupStep;
                         if (AddUniqueCandidate(c, seenKeys, candidates)) added++;
+                    }
+                    else
+                    {
+                        parseError = true;
                     }
                 }
                 else
@@ -278,10 +326,15 @@ namespace Ahenk.Services.Lyrics
                             }
                         }
                     }
+                    else
+                    {
+                        parseError = true;
+                    }
                 }
             }
             catch (Exception)
             {
+                parseError = true;
             }
             return added;
         }
@@ -296,8 +349,11 @@ namespace Ahenk.Services.Lyrics
                 c.SyncedLyrics = null;
             }
             if (!c.Instrumental && string.IsNullOrWhiteSpace(c.SyncedLyrics) && string.IsNullOrWhiteSpace(c.PlainLyrics)) return false;
+            string contentBody = !string.IsNullOrWhiteSpace(c.SyncedLyrics) ? c.SyncedLyrics : (c.PlainLyrics ?? "");
+            int contentHash = contentBody.Length ^ (contentBody.GetHashCode() << 1);
             string key = (c.ArtistName ?? "") + "|" + c.TrackName + "|" + c.AlbumName + "|" + Math.Round(c.Duration)
-                + "|" + (c.Instrumental ? "I" : !string.IsNullOrWhiteSpace(c.SyncedLyrics) ? "S" : "P");
+                + "|" + (c.Instrumental ? "I" : !string.IsNullOrWhiteSpace(c.SyncedLyrics) ? "S" : "P")
+                + "|" + contentHash;
             if (!seenKeys.Add(key)) return false;
             candidates.Add(c);
             return true;
@@ -338,31 +394,64 @@ namespace Ahenk.Services.Lyrics
 
         async Task<HttpFetchResponse> TryFetchStepAsync(string stepTag, string url, CancellationToken ct)
         {
-            if (HttpGetOverride != null)
-                return await HttpGetOverride(url, ct);
-
-            try
+            const int maxAttempts = 3;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                using (var response = await Http.GetAsync(url, ct))
+                ct.ThrowIfCancellationRequested();
+                if (HttpGetOverride != null)
                 {
-                    int code = (int)response.StatusCode;
-                    if (response.StatusCode == HttpStatusCode.NotFound)
-                        return new HttpFetchResponse { StatusCode = code, Body = null };
-                    if (!response.IsSuccessStatusCode)
-                        return new HttpFetchResponse { StatusCode = code, ErrorDetail = stepTag + ": HTTP " + code };
-                    string body = await response.Content.ReadAsStringAsync();
-                    return new HttpFetchResponse { StatusCode = code, Body = body };
+                    var ov = await HttpGetOverride(url, ct).ConfigureAwait(false);
+                    if (ov != null && (ov.StatusCode == 429 || ov.StatusCode >= 500) && attempt + 1 < maxAttempts)
+                    {
+                        await Task.Delay(200 * (1 << attempt), ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    return ov;
                 }
+
+                int retryDelayMs = 0;
+                HttpFetchResponse terminal = null;
+                try
+                {
+                    using (var response = await Http.GetAsync(url, ct).ConfigureAwait(false))
+                    {
+                        int code = (int)response.StatusCode;
+                        if (response.StatusCode == HttpStatusCode.NotFound)
+                            return new HttpFetchResponse { StatusCode = code, Body = null };
+                        if ((code == 429 || code >= 500) && attempt + 1 < maxAttempts)
+                        {
+                            retryDelayMs = 250 * (1 << attempt);
+                            if (response.Headers != null && response.Headers.RetryAfter != null && response.Headers.RetryAfter.Delta.HasValue)
+                                retryDelayMs = Math.Max(100, Math.Min(3000, (int)response.Headers.RetryAfter.Delta.Value.TotalMilliseconds));
+                        }
+                        else if (!response.IsSuccessStatusCode)
+                        {
+                            return new HttpFetchResponse { StatusCode = code, ErrorDetail = stepTag + ": HTTP " + code };
+                        }
+                        else
+                        {
+                            string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            return new HttpFetchResponse { StatusCode = code, Body = body };
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                    if (attempt + 1 < maxAttempts) retryDelayMs = 200 * (1 << attempt);
+                    else terminal = new HttpFetchResponse { StatusCode = 0, ErrorDetail = stepTag + ": Zaman aşımı" };
+                }
+                catch (HttpRequestException ex)
+                {
+                    if (attempt + 1 < maxAttempts) retryDelayMs = 200 * (1 << attempt);
+                    else terminal = new HttpFetchResponse { StatusCode = 0, ErrorDetail = stepTag + ": " + ex.Message };
+                }
+
+                if (terminal != null) return terminal;
+                if (retryDelayMs > 0)
+                    await Task.Delay(retryDelayMs, ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
-            {
-                if (ct.IsCancellationRequested) throw;
-                return new HttpFetchResponse { StatusCode = 0, ErrorDetail = stepTag + ": Zaman aşımı" };
-            }
-            catch (HttpRequestException ex)
-            {
-                return new HttpFetchResponse { StatusCode = 0, ErrorDetail = stepTag + ": " + ex.Message };
-            }
+            return new HttpFetchResponse { StatusCode = 0, ErrorDetail = stepTag + ": Denemeler başarısız" };
         }
 
         static LrclibCandidate ParseCandidate(Dictionary<string, object> dict)

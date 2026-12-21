@@ -21,6 +21,7 @@ namespace Ahenk.UI.Windows
         double thickness = 2, spread = 36, font = 30, phase;
         Color first = Colors.Turquoise, second = Colors.MediumPurple;
         AlbumPalette latestAlbumPalette;
+        LyricStoryDocument activeCustomStory;
         string activeQualityTier = "Balanced";
 
         readonly List<string> cachedDeviceKeys = new List<string>();
@@ -135,7 +136,13 @@ namespace Ahenk.UI.Windows
                     view.Palette(first, second);
                     view.SetCaptionSize(font);
                     view.SetQualityTier(activeQualityTier);
+                    view.SetCustomStory(activeCustomStory);
                     view.Flow(phase);
+                    if (!string.IsNullOrWhiteSpace(studioForegroundDevice))
+                    {
+                        bool sameMonitor = string.Equals(screen.DeviceName, studioForegroundDevice, StringComparison.OrdinalIgnoreCase);
+                        view.SetStudioSelfAvoidance(sameMonitor);
+                    }
                     if (visible) view.Show();
                 }
                 view.Place(screen.Bounds);
@@ -164,6 +171,13 @@ namespace Ahenk.UI.Windows
             latestAlbumPalette = palette;
             foreach (var eng in monitorEngines.Values)
                 eng.SetTargetAlbumPalette(palette, immediate);
+        }
+
+        public void SetCustomStory(LyricStoryDocument doc)
+        {
+            activeCustomStory = doc;
+            foreach (var win in windows.Values)
+                win.SetCustomStory(doc);
         }
 
         public void ResetMonitorEngines()
@@ -206,6 +220,19 @@ namespace Ahenk.UI.Windows
         {
             foreach (var w in windows.Values)
                 w.SetLyricsEditMode(enabled);
+        }
+
+        string studioForegroundDevice = "";
+
+        public void SetStudioForegroundDisplay(string studioDeviceName)
+        {
+            studioForegroundDevice = studioDeviceName ?? "";
+            bool hasStudio = !string.IsNullOrWhiteSpace(studioForegroundDevice);
+            foreach (var kv in windows)
+            {
+                bool sameMonitor = hasStudio && string.Equals(kv.Key, studioForegroundDevice, StringComparison.OrdinalIgnoreCase);
+                kv.Value.SetStudioSelfAvoidance(sameMonitor);
+            }
         }
 
         public void ApplyFrame(

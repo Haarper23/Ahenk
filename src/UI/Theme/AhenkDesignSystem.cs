@@ -9,19 +9,19 @@ namespace Ahenk.UI.Theme
 {
     internal static class AhenkTokens
     {
-        public static readonly Color BgObsidian = Color.FromRgb(4, 5, 8);         // #040508
-        public static readonly Color BgDeep = Color.FromRgb(6, 7, 9);             // #060709
+        public static readonly Color BgObsidian = Color.FromRgb(6, 7, 10);        // #06070A
+        public static readonly Color BgDeep = Color.FromRgb(9, 11, 16);           // #090B10
         public static readonly Color BgBase = Color.FromRgb(9, 11, 16);           // #090B10
-        public static readonly Color SurfacePrimary = Color.FromRgb(16, 19, 25);  // #101319
-        public static readonly Color SurfaceSecondary = Color.FromRgb(23, 27, 34);// #171B22
-        public static readonly Color SurfaceElevated = Color.FromRgb(32, 37, 46); // #20252E
-        public static readonly Color SurfaceGlass = Color.FromArgb(204, 15, 18, 25);
-        public static readonly Color BorderSubtle = Color.FromArgb(44, 255, 255, 255);
+        public static readonly Color SurfacePrimary = Color.FromRgb(16, 19, 26);  // #10131A
+        public static readonly Color SurfaceElevated = Color.FromRgb(23, 27, 35); // #171B23
+        public static readonly Color SurfaceSecondary = Color.FromRgb(34, 40, 50);// #222832
+        public static readonly Color SurfaceGlass = Color.FromArgb(232, 16, 19, 26);
+        public static readonly Color BorderSubtle = Color.FromArgb(46, 255, 255, 255);
         public static readonly Color BorderGlow = Color.FromArgb(88, 255, 255, 255);
-        public static readonly Color TextPrimary = Color.FromRgb(245, 245, 247);  // #F5F5F7
-        public static readonly Color TextSecondary = Color.FromRgb(162, 168, 179);// #A2A8B3
-        public static readonly Color TextMuted = Color.FromRgb(133, 140, 153);    // #858C99
-        public static readonly Color DefaultAccent = Color.FromRgb(231, 184, 115);// #E7B873
+        public static readonly Color TextPrimary = Color.FromRgb(244, 246, 250);  // #F4F6FA
+        public static readonly Color TextSecondary = Color.FromRgb(171, 179, 193);// #ABB3C1
+        public static readonly Color TextMuted = Color.FromRgb(133, 142, 159);    // #858E9F
+        public static readonly Color DefaultAccent = Color.FromRgb(137, 232, 210);// #89E8D2
         public static readonly Color Success = Color.FromRgb(114, 214, 161);      // #72D6A1
         public static readonly Color Warning = Color.FromRgb(234, 182, 103);      // #EAB667
         public static readonly Color Error = Color.FromRgb(237, 119, 119);        // #ED7777
@@ -32,6 +32,7 @@ namespace Ahenk.UI.Theme
         public const double SpaceLG = 16.0;
         public const double SpaceXL = 24.0;
         public const double Space2XL = 32.0;
+        public const double Space3XL = 48.0;
 
         public const double RadiusControl = 9.0;
         public const double RadiusCard = 16.0;
@@ -330,6 +331,254 @@ namespace Ahenk.UI.Theme
                 Padding = new Thickness(10, 4, 10, 4),
                 Child = textBlock
             };
+        }
+
+        /// <summary>
+        /// Applies AHENK Phase 9.8 unified dark-luxury control styles (Slider, Toggle CheckBox,
+        /// ComboBox, TextBox, ToolTip, ScrollBar) to eliminating default WPF chrome artifacts.
+        /// </summary>
+        public static void ApplyDarkThemeResources(FrameworkElement root, Color accent)
+        {
+            if (root == null) return;
+            var res = root.Resources;
+            if (res == null) return;
+
+            res[typeof(Slider)] = BuildDarkSliderStyle(accent);
+            res[typeof(CheckBox)] = BuildDarkToggleCheckBoxStyle(accent);
+            res[typeof(ComboBox)] = BuildDarkComboBoxStyle(accent);
+            res[typeof(TextBox)] = BuildDarkTextBoxStyle(accent);
+            res[typeof(ToolTip)] = BuildDarkToolTipStyle();
+            res[typeof(ComboBoxItem)] = BuildDarkComboBoxItemStyle(accent);
+            res[typeof(System.Windows.Controls.Primitives.ScrollBar)] = BuildDarkScrollBarStyle();
+        }
+
+        static Style BuildDarkSliderStyle(Color accent)
+        {
+            var style = new Style(typeof(Slider));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(accent)));
+            style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 22.0));
+            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, System.Windows.Input.Cursors.Hand));
+            style.Setters.Add(new Setter(Slider.IsMoveToPointEnabledProperty, true));
+
+            string accentHex = string.Format("#{0:X2}{1:X2}{2:X2}", accent.R, accent.G, accent.B);
+            string xaml =
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Slider'>" +
+                "  <Grid VerticalAlignment='Center'>" +
+                "    <Border Height='4' CornerRadius='2' Background='#222631' VerticalAlignment='Center'/>" +
+                "    <Track x:Name='PART_Track'>" +
+                "      <Track.DecreaseRepeatButton>" +
+                "        <RepeatButton Command='{x:Static Slider.DecreaseLarge}'>" +
+                "          <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' CornerRadius='2' Background='" + accentHex + "'/></ControlTemplate></RepeatButton.Template>" +
+                "        </RepeatButton>" +
+                "      </Track.DecreaseRepeatButton>" +
+                "      <Track.IncreaseRepeatButton>" +
+                "        <RepeatButton Command='{x:Static Slider.IncreaseLarge}'>" +
+                "          <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Height='4' Background='Transparent'/></ControlTemplate></RepeatButton.Template>" +
+                "        </RepeatButton>" +
+                "      </Track.IncreaseRepeatButton>" +
+                "      <Track.Thumb>" +
+                "        <Thumb Width='14' Height='14'>" +
+                "          <Thumb.Template><ControlTemplate TargetType='Thumb'><Ellipse Fill='#F5F6FA' Stroke='" + accentHex + "' StrokeThickness='2'/></ControlTemplate></Thumb.Template>" +
+                "        </Thumb>" +
+                "      </Track.Thumb>" +
+                "    </Track>" +
+                "  </Grid>" +
+                "</ControlTemplate>";
+            var tpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            style.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            return style;
+        }
+
+        static Style BuildDarkComboBoxStyle(Color accent)
+        {
+            var style = new Style(typeof(ComboBox));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceElevated)));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, FrozenBrush(AhenkTokens.BorderSubtle)));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 26, 6)));
+            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, System.Windows.Input.Cursors.Hand));
+
+            string accentHex = string.Format("#{0:X2}{1:X2}{2:X2}", accent.R, accent.G, accent.B);
+            string xaml =
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ComboBox'>" +
+                "  <Grid>" +
+                "    <ToggleButton Name='ToggleButton' Focusable='False' ClickMode='Press' " +
+                "      IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'>" +
+                "      <ToggleButton.Template>" +
+                "        <ControlTemplate TargetType='ToggleButton'>" +
+                "          <Border x:Name='bd' CornerRadius='9' Background='#191C24' BorderBrush='#28FFFFFF' BorderThickness='1'>" +
+                "            <Grid>" +
+                "              <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='26'/></Grid.ColumnDefinitions>" +
+                "              <Path Grid.Column='1' HorizontalAlignment='Center' VerticalAlignment='Center' Data='M 0,0 L 4,4 L 8,0' Stroke='#A4A9B7' StrokeThickness='1.6' StrokeStartLineCap='Round' StrokeEndLineCap='Round'/>" +
+                "            </Grid>" +
+                "          </Border>" +
+                "          <ControlTemplate.Triggers>" +
+                "            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#222631'/><Setter TargetName='bd' Property='BorderBrush' Value='" + accentHex + "'/></Trigger>" +
+                "          </ControlTemplate.Triggers>" +
+                "        </ControlTemplate>" +
+                "      </ToggleButton.Template>" +
+                "    </ToggleButton>" +
+                "    <ContentPresenter Name='ContentSite' IsHitTestVisible='False' Content='{TemplateBinding SelectionBoxItem}' " +
+                "      ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}' Margin='10,6,28,6' VerticalAlignment='Center' HorizontalAlignment='Left'/>" +
+                "    <Popup Name='Popup' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}' AllowsTransparency='True' Focusable='False' PopupAnimation='Fade'>" +
+                "      <Border Margin='0,4,0,0' MinWidth='{TemplateBinding ActualWidth}' MaxHeight='{TemplateBinding MaxDropDownHeight}' " +
+                "        CornerRadius='10' Background='#191C24' BorderBrush='#38FFFFFF' BorderThickness='1' Padding='4'>" +
+                "        <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel IsItemsHost='True'/></ScrollViewer>" +
+                "      </Border>" +
+                "    </Popup>" +
+                "  </Grid>" +
+                "</ControlTemplate>";
+            var tpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            style.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            return style;
+        }
+
+        static Style BuildDarkToggleCheckBoxStyle(Color accent)
+        {
+            var style = new Style(typeof(CheckBox));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Setters.Add(new Setter(FrameworkElement.CursorProperty, System.Windows.Input.Cursors.Hand));
+            style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
+
+            var tpl = new ControlTemplate(typeof(CheckBox));
+            var stack = new FrameworkElementFactory(typeof(StackPanel));
+            stack.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            stack.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            var pill = new FrameworkElementFactory(typeof(Border), "pill");
+            pill.SetValue(FrameworkElement.WidthProperty, 34.0);
+            pill.SetValue(FrameworkElement.HeightProperty, 19.0);
+            pill.SetValue(Border.CornerRadiusProperty, new CornerRadius(9.5));
+            pill.SetValue(Border.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceSecondary));
+            pill.SetValue(Border.BorderBrushProperty, FrozenBrush(AhenkTokens.BorderSubtle));
+            pill.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            pill.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0));
+            pill.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            var knob = new FrameworkElementFactory(typeof(Border), "knob");
+            knob.SetValue(FrameworkElement.WidthProperty, 13.0);
+            knob.SetValue(FrameworkElement.HeightProperty, 13.0);
+            knob.SetValue(Border.CornerRadiusProperty, new CornerRadius(6.5));
+            knob.SetValue(Border.BackgroundProperty, FrozenBrush(AhenkTokens.TextSecondary));
+            knob.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+            knob.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            knob.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 0, 2, 0));
+            pill.AppendChild(knob);
+
+            stack.AppendChild(pill);
+
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            stack.AppendChild(cp);
+
+            tpl.VisualTree = stack;
+
+            var checkedTrig = new Trigger { Property = System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, Value = true };
+            checkedTrig.Setters.Add(new Setter(Border.BackgroundProperty, FrozenBrush(accent, 0.88), "pill"));
+            checkedTrig.Setters.Add(new Setter(Border.BorderBrushProperty, FrozenBrush(accent), "pill"));
+            checkedTrig.Setters.Add(new Setter(Border.BackgroundProperty, FrozenBrush(AhenkTokens.BgDeep), "knob"));
+            checkedTrig.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right, "knob"));
+            tpl.Triggers.Add(checkedTrig);
+
+            var focusTrig = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+            focusTrig.Setters.Add(new Setter(Border.BorderBrushProperty, FrozenBrush(AhenkTokens.TextPrimary), "pill"));
+            tpl.Triggers.Add(focusTrig);
+
+            var disTrig = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+            disTrig.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
+            tpl.Triggers.Add(disTrig);
+
+            style.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            return style;
+        }
+
+        static Style BuildDarkTextBoxStyle(Color accent)
+        {
+            var style = new Style(typeof(TextBox));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceElevated)));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, FrozenBrush(AhenkTokens.BorderSubtle)));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 5, 8, 5)));
+            style.Setters.Add(new Setter(System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, FrozenBrush(accent)));
+            style.Setters.Add(new Setter(System.Windows.Controls.Primitives.TextBoxBase.SelectionBrushProperty, FrozenBrush(accent, 0.35)));
+
+            var focusTrig = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+            focusTrig.Setters.Add(new Setter(Control.BorderBrushProperty, FrozenBrush(accent, 0.85)));
+            style.Triggers.Add(focusTrig);
+            return style;
+        }
+
+        static Style BuildDarkToolTipStyle()
+        {
+            var style = new Style(typeof(ToolTip));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceElevated, 0.98)));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, FrozenBrush(AhenkTokens.BorderSubtle, 0.9)));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 10, 6)));
+            style.Setters.Add(new Setter(Control.FontSizeProperty, 11.5));
+            return style;
+        }
+
+        static Style BuildDarkComboBoxItemStyle(Color accent)
+        {
+            var style = new Style(typeof(ComboBoxItem));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceElevated)));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(10, 6, 10, 6)));
+
+            var hoverTrig = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrig.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(AhenkTokens.SurfaceSecondary)));
+            style.Triggers.Add(hoverTrig);
+
+            var selTrig = new Trigger { Property = System.Windows.Controls.ListBoxItem.IsSelectedProperty, Value = true };
+            selTrig.Setters.Add(new Setter(Control.BackgroundProperty, FrozenBrush(accent, 0.22)));
+            selTrig.Setters.Add(new Setter(Control.ForegroundProperty, FrozenBrush(AhenkTokens.TextPrimary)));
+            style.Triggers.Add(selTrig);
+            return style;
+        }
+
+        static Style BuildDarkScrollBarStyle()
+        {
+            var style = new Style(typeof(System.Windows.Controls.Primitives.ScrollBar));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(FrameworkElement.WidthProperty, 8.0));
+            style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 8.0));
+
+            string xaml =
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>" +
+                "  <Grid Background='Transparent' SnapsToDevicePixels='True'>" +
+                "    <Track x:Name='PART_Track' IsDirectionReversed='True' Focusable='False'>" +
+                "      <Track.DecreaseRepeatButton>" +
+                "        <RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/>" +
+                "      </Track.DecreaseRepeatButton>" +
+                "      <Track.IncreaseRepeatButton>" +
+                "        <RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/>" +
+                "      </Track.IncreaseRepeatButton>" +
+                "      <Track.Thumb>" +
+                "        <Thumb Margin='1,2,1,2'>" +
+                "          <Thumb.Template>" +
+                "            <ControlTemplate TargetType='Thumb'>" +
+                "              <Border x:Name='thumbBd' CornerRadius='3' Background='#38ABB3C1'/>" +
+                "              <ControlTemplate.Triggers>" +
+                "                <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='thumbBd' Property='Background' Value='#7889E8D2'/></Trigger>" +
+                "                <Trigger Property='IsDragging' Value='True'><Setter TargetName='thumbBd' Property='Background' Value='#B089E8D2'/></Trigger>" +
+                "              </ControlTemplate.Triggers>" +
+                "            </ControlTemplate>" +
+                "          </Thumb.Template>" +
+                "        </Thumb>" +
+                "      </Track.Thumb>" +
+                "    </Track>" +
+                "  </Grid>" +
+                "</ControlTemplate>";
+            var tpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            style.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            return style;
         }
     }
 }

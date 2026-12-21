@@ -12,6 +12,7 @@ namespace Ahenk.Services.Lighting
         public const double MinimumDwellSeconds = 18.0;
         double lastSwitchTimeSec = -999.0;
         string lastSuggestedMode;
+        string lastDirectorMode;
 
         public void Reset()
         {
@@ -23,6 +24,11 @@ namespace Ahenk.Services.Lighting
         {
             if (settings == null) return "Music Sync";
             string dirMode = LightSettings.NormalizeDirectorMode(settings.LightingDirectorMode);
+            if (lastDirectorMode != dirMode)
+            {
+                Reset();
+                lastDirectorMode = dirMode;
+            }
             if (dirMode == "Manual") return settings.EffectiveMode;
 
             double energy = audio != null ? audio.Energy : 0.35;

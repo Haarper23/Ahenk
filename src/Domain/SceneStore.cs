@@ -15,7 +15,14 @@ namespace Ahenk.Domain
         public string PresetId { get; set; }
         public string LightMode { get; set; }
         public string LightPattern { get; set; }
+        public int ColorCount { get; set; }
         public string ThirdHex { get; set; }
+        public string FourthHex { get; set; }
+        public string FifthHex { get; set; }
+        public double[] ColorWeights { get; set; }
+        public double[] ColorBrightnesses { get; set; }
+        public double[] ColorPositions { get; set; }
+        public bool CustomStopPositions { get; set; }
         public string LyricStyle { get; set; }
         public string ConstellationTheme { get; set; }
         public string BackgroundMode { get; set; }
@@ -32,6 +39,167 @@ namespace Ahenk.Domain
         public bool ShowStageMetadata { get; set; }
     }
 
+    internal sealed class ThemeSettingsSnapshot
+    {
+        public string ActiveSceneId;
+        public string ActivePresetId;
+        public string Mode;
+        public string SurroundLightPattern;
+        public int ColorCount;
+        public bool TwoColors;
+        public string ColorMode;
+        public bool Album;
+        public string CustomColor;
+        public string SecondColor;
+        public string Color3;
+        public string Color4;
+        public string Color5;
+        public double Color1Brightness, Color2Brightness, Color3Brightness, Color4Brightness, Color5Brightness;
+        public double Color1Weight, Color2Weight, Color3Weight, Color4Weight, Color5Weight;
+        public double Color1Position, Color2Position, Color3Position, Color4Position, Color5Position;
+        public bool CustomStopPositions;
+        public double GradientDirection;
+        public double GradientSmoothness;
+        public bool MonochromeComplementary;
+        public double Brightness;
+        public double Thickness;
+        public double GlowIntensity;
+        public double MotionIntensity;
+        public double Sensitivity;
+        public string LyricStyle;
+        public string ConstellationTheme;
+        public double LyricsMotionIntensity;
+        public bool LyricUseAlbumColors;
+        public string LyricHighlightColor;
+        public string BackgroundMode;
+        public double BackgroundIntensity;
+        public double BackgroundMotionSpeed;
+        public double BackgroundDarkness;
+        public double BackgroundSaturation;
+        public bool BackgroundAudioReactive;
+        public string BackgroundCustomColor;
+        public bool ReducedMotion;
+        public string MultiDisplayMode;
+        public bool ShowStageMetadata;
+
+        public static ThemeSettingsSnapshot Capture(LightSettings s)
+        {
+            return new ThemeSettingsSnapshot
+            {
+                ActiveSceneId = s.ActiveSceneId ?? "",
+                ActivePresetId = s.ActivePresetId ?? "",
+                Mode = s.Mode ?? "Music Sync",
+                SurroundLightPattern = s.SurroundLightPattern ?? "MovingGradient",
+                ColorCount = s.ColorCount,
+                TwoColors = s.TwoColors,
+                ColorMode = LightSettings.NormalizeColorMode(s.ColorMode, s.Album),
+                Album = s.Album,
+                CustomColor = s.CustomColor ?? "#64E6CB",
+                SecondColor = s.SecondColor ?? "#8B80F9",
+                Color3 = s.Color3 ?? "#FFA975",
+                Color4 = s.Color4 ?? "#FF6B9D",
+                Color5 = s.Color5 ?? "#68C8FF",
+                Color1Brightness = s.Color1Brightness,
+                Color2Brightness = s.Color2Brightness,
+                Color3Brightness = s.Color3Brightness,
+                Color4Brightness = s.Color4Brightness,
+                Color5Brightness = s.Color5Brightness,
+                Color1Weight = s.Color1Weight,
+                Color2Weight = s.Color2Weight,
+                Color3Weight = s.Color3Weight,
+                Color4Weight = s.Color4Weight,
+                Color5Weight = s.Color5Weight,
+                Color1Position = s.Color1Position,
+                Color2Position = s.Color2Position,
+                Color3Position = s.Color3Position,
+                Color4Position = s.Color4Position,
+                Color5Position = s.Color5Position,
+                CustomStopPositions = s.CustomStopPositions,
+                GradientDirection = s.GradientDirection,
+                GradientSmoothness = s.GradientSmoothness,
+                MonochromeComplementary = s.MonochromeComplementary,
+                Brightness = s.Brightness,
+                Thickness = s.Thickness,
+                GlowIntensity = s.GlowIntensity,
+                MotionIntensity = s.MotionIntensity,
+                Sensitivity = s.Sensitivity,
+                LyricStyle = s.LyricStyle ?? "Constellation",
+                ConstellationTheme = s.ConstellationTheme ?? "AlbumConstellation",
+                LyricsMotionIntensity = s.LyricsMotionIntensity,
+                LyricUseAlbumColors = s.LyricUseAlbumColors,
+                LyricHighlightColor = s.LyricHighlightColor ?? "#8BE7CE",
+                BackgroundMode = s.BackgroundMode ?? "Aurora",
+                BackgroundIntensity = s.BackgroundIntensity,
+                BackgroundMotionSpeed = s.BackgroundMotionSpeed,
+                BackgroundDarkness = s.BackgroundDarkness,
+                BackgroundSaturation = s.BackgroundSaturation,
+                BackgroundAudioReactive = s.BackgroundAudioReactive,
+                BackgroundCustomColor = s.BackgroundCustomColor ?? "#172030",
+                ReducedMotion = s.ReducedMotion,
+                MultiDisplayMode = s.MultiDisplayMode ?? "Panorama",
+                ShowStageMetadata = s.ShowStageMetadata
+            };
+        }
+
+        public void RestoreTo(LightSettings s)
+        {
+            if (s == null) return;
+            s.ActiveSceneId = ActiveSceneId;
+            s.ActivePresetId = ActivePresetId;
+            s.Mode = LightSettings.NormalizeMode(Mode);
+            s.SurroundLightPattern = SurroundLightPattern;
+            s.ColorCount = Math.Max(1, Math.Min(5, ColorCount));
+            s.TwoColors = TwoColors;
+            s.ColorMode = LightSettings.NormalizeColorMode(ColorMode, Album);
+            s.Album = Album;
+            s.CustomColor = CustomColor;
+            s.SecondColor = SecondColor;
+            s.Color3 = Color3;
+            s.Color4 = Color4;
+            s.Color5 = Color5;
+            s.Color1Brightness = Color1Brightness;
+            s.Color2Brightness = Color2Brightness;
+            s.Color3Brightness = Color3Brightness;
+            s.Color4Brightness = Color4Brightness;
+            s.Color5Brightness = Color5Brightness;
+            s.Color1Weight = Color1Weight;
+            s.Color2Weight = Color2Weight;
+            s.Color3Weight = Color3Weight;
+            s.Color4Weight = Color4Weight;
+            s.Color5Weight = Color5Weight;
+            s.Color1Position = Color1Position;
+            s.Color2Position = Color2Position;
+            s.Color3Position = Color3Position;
+            s.Color4Position = Color4Position;
+            s.Color5Position = Color5Position;
+            s.CustomStopPositions = CustomStopPositions;
+            s.GradientDirection = GradientDirection;
+            s.GradientSmoothness = GradientSmoothness;
+            s.MonochromeComplementary = MonochromeComplementary;
+            s.Brightness = Brightness;
+            s.Thickness = Thickness;
+            s.GlowIntensity = GlowIntensity;
+            s.MotionIntensity = MotionIntensity;
+            s.Sensitivity = Sensitivity;
+            s.LyricStyle = LyricStyle;
+            s.ConstellationTheme = ConstellationTheme;
+            s.LyricsMotionIntensity = LyricsMotionIntensity;
+            s.LyricUseAlbumColors = LyricUseAlbumColors;
+            s.LyricHighlightColor = LyricHighlightColor;
+            s.BackgroundMode = BackgroundMode;
+            s.BackgroundIntensity = BackgroundIntensity;
+            s.BackgroundMotionSpeed = BackgroundMotionSpeed;
+            s.BackgroundDarkness = BackgroundDarkness;
+            s.BackgroundSaturation = BackgroundSaturation;
+            s.BackgroundAudioReactive = BackgroundAudioReactive;
+            s.BackgroundCustomColor = BackgroundCustomColor;
+            s.ReducedMotion = ReducedMotion;
+            s.MultiDisplayMode = MultiDisplayMode;
+            s.ShowStageMetadata = ShowStageMetadata;
+            s.SanitizeBounds();
+        }
+    }
+
     internal sealed class SceneStore
     {
         static readonly string StorePath = Path.Combine(
@@ -41,10 +209,49 @@ namespace Ahenk.Domain
         readonly List<AhenkScene> scenes = new List<AhenkScene>();
         readonly string persistencePath;
         AhenkScene lastDeletedScene;
+        ThemeSettingsSnapshot previousThemeBackup;
 
         public SceneStore() : this(StorePath) { }
 
         public bool CanUndoDelete { get { return lastDeletedScene != null; } }
+        public bool CanRestorePreviousTheme { get { return previousThemeBackup != null; } }
+
+        public void CapturePreThemeSnapshot(LightSettings settings)
+        {
+            if (settings == null) return;
+            previousThemeBackup = ThemeSettingsSnapshot.Capture(settings);
+        }
+
+        public bool RestorePreviousTheme(LightSettings settings, PresetStore presetStore)
+        {
+            if (previousThemeBackup == null || settings == null) return false;
+            var savedSelectedDisplays = settings.SelectedDisplayIds != null ? new List<string>(settings.SelectedDisplayIds) : null;
+            bool savedSelectionCleared = settings.PanoramaSelectionCleared;
+            var savedDualRoles = settings.DualRoles != null ? new Dictionary<string, string>(settings.DualRoles) : null;
+            var savedStudioRoles = settings.StudioRoles != null ? new Dictionary<string, string>(settings.StudioRoles) : null;
+            int savedOffsetMs = settings.GlobalLyricOffsetMs;
+            int savedLightOffsetMs = settings.LightingOffsetMs;
+            string savedDisplay = settings.Display;
+            string savedStageDisplay = settings.StageDisplay;
+            bool savedReducedMotion = settings.ReducedMotion;
+
+            var snap = previousThemeBackup;
+            previousThemeBackup = null;
+            snap.RestoreTo(settings);
+
+            if (savedSelectedDisplays != null) settings.SelectedDisplayIds = savedSelectedDisplays;
+            settings.PanoramaSelectionCleared = savedSelectionCleared;
+            if (savedDualRoles != null) settings.DualRoles = savedDualRoles;
+            if (savedStudioRoles != null) settings.StudioRoles = savedStudioRoles;
+            settings.GlobalLyricOffsetMs = savedOffsetMs;
+            settings.LightingOffsetMs = savedLightOffsetMs;
+            settings.Display = savedDisplay;
+            settings.StageDisplay = savedStageDisplay;
+            // Always preserve user's global ReducedMotion accessibility preference across theme switches.
+            settings.ReducedMotion = savedReducedMotion;
+            settings.SanitizeBounds();
+            return true;
+        }
 
         internal SceneStore(string customPath)
         {
@@ -67,6 +274,14 @@ namespace Ahenk.Domain
         public static void ApplyScene(AhenkScene scene, LightSettings settings, PresetStore presetStore)
         {
             if (scene == null || settings == null) return;
+            // Preserve user display selections, roles, manual lyric sync settings, and ReducedMotion across theme switches.
+            var savedSelectedDisplays = settings.SelectedDisplayIds != null ? new List<string>(settings.SelectedDisplayIds) : null;
+            bool savedSelectionCleared = settings.PanoramaSelectionCleared;
+            var savedDualRoles = settings.DualRoles != null ? new Dictionary<string, string>(settings.DualRoles) : null;
+            var savedStudioRoles = settings.StudioRoles != null ? new Dictionary<string, string>(settings.StudioRoles) : null;
+            int savedOffsetMs = settings.GlobalLyricOffsetMs;
+            bool savedReducedMotion = settings.ReducedMotion;
+
             if (!string.IsNullOrWhiteSpace(scene.PresetId) && presetStore != null)
             {
                 var p = presetStore.FindById(scene.PresetId);
@@ -77,19 +292,55 @@ namespace Ahenk.Domain
                 settings.ActivePresetId = "";
             if (!string.IsNullOrEmpty(scene.LightMode)) settings.Mode = LightSettings.NormalizeMode(scene.LightMode);
             if (!string.IsNullOrEmpty(scene.LightPattern)) settings.SurroundLightPattern = scene.LightPattern;
-            if (!string.IsNullOrEmpty(scene.ThirdHex))
+
+            int targetColorCount = scene.ColorCount > 0
+                ? Math.Max(1, Math.Min(5, scene.ColorCount))
+                : (!string.IsNullOrEmpty(scene.FifthHex) ? 5
+                    : (!string.IsNullOrEmpty(scene.FourthHex) ? 4
+                        : (!string.IsNullOrEmpty(scene.ThirdHex) ? 3
+                            : (!string.IsNullOrEmpty(scene.SecondaryHex) ? 2 : 1))));
+            settings.ColorCount = targetColorCount;
+            settings.TwoColors = targetColorCount >= 2;
+            if (!string.IsNullOrEmpty(scene.ThirdHex)) settings.Color3 = scene.ThirdHex;
+            if (!string.IsNullOrEmpty(scene.FourthHex)) settings.Color4 = scene.FourthHex;
+            if (!string.IsNullOrEmpty(scene.FifthHex)) settings.Color5 = scene.FifthHex;
+            if (scene.ColorWeights != null && scene.ColorWeights.Length >= 5)
             {
-                settings.Color3 = scene.ThirdHex;
-                settings.ColorCount = 3;
+                settings.Color1Weight = scene.ColorWeights[0];
+                settings.Color2Weight = scene.ColorWeights[1];
+                settings.Color3Weight = scene.ColorWeights[2];
+                settings.Color4Weight = scene.ColorWeights[3];
+                settings.Color5Weight = scene.ColorWeights[4];
             }
+            if (scene.ColorBrightnesses != null && scene.ColorBrightnesses.Length >= 5)
+            {
+                settings.Color1Brightness = scene.ColorBrightnesses[0];
+                settings.Color2Brightness = scene.ColorBrightnesses[1];
+                settings.Color3Brightness = scene.ColorBrightnesses[2];
+                settings.Color4Brightness = scene.ColorBrightnesses[3];
+                settings.Color5Brightness = scene.ColorBrightnesses[4];
+            }
+            if (scene.ColorPositions != null && scene.ColorPositions.Length >= 5)
+            {
+                settings.Color1Position = scene.ColorPositions[0];
+                settings.Color2Position = scene.ColorPositions[1];
+                settings.Color3Position = scene.ColorPositions[2];
+                settings.Color4Position = scene.ColorPositions[3];
+                settings.Color5Position = scene.ColorPositions[4];
+                settings.CustomStopPositions = scene.CustomStopPositions;
+            }
+
             if (!string.IsNullOrWhiteSpace(scene.LyricStyle)) settings.LyricStyle = scene.LyricStyle;
             if (!string.IsNullOrWhiteSpace(scene.ConstellationTheme)) settings.ConstellationTheme = scene.ConstellationTheme;
             if (!string.IsNullOrWhiteSpace(scene.BackgroundMode)) settings.BackgroundMode = scene.BackgroundMode;
             settings.BackgroundIntensity = scene.BackgroundIntensity;
             if (!string.IsNullOrWhiteSpace(scene.ColorMode))
             {
-                settings.ColorMode = scene.ColorMode;
-                settings.Album = scene.UseAlbumColors;
+                string normMode = string.Equals(scene.ColorMode, "Manual", StringComparison.OrdinalIgnoreCase)
+                    ? "Custom"
+                    : LightSettings.NormalizeColorMode(scene.ColorMode, scene.UseAlbumColors);
+                settings.ColorMode = normMode;
+                settings.Album = string.Equals(normMode, "AlbumAuto", StringComparison.OrdinalIgnoreCase);
             }
             settings.LyricUseAlbumColors = scene.UseAlbumColors;
             if (!string.IsNullOrWhiteSpace(scene.PrimaryHex)) settings.CustomColor = scene.PrimaryHex;
@@ -100,6 +351,16 @@ namespace Ahenk.Domain
             settings.ReducedMotion = scene.ReducedMotion;
             if (!string.IsNullOrWhiteSpace(scene.MultiDisplayMode)) settings.MultiDisplayMode = scene.MultiDisplayMode;
             settings.ShowStageMetadata = scene.ShowStageMetadata;
+
+            // Restore preserved user display & sync settings
+            if (savedSelectedDisplays != null) settings.SelectedDisplayIds = savedSelectedDisplays;
+            settings.PanoramaSelectionCleared = savedSelectionCleared;
+            if (savedDualRoles != null) settings.DualRoles = savedDualRoles;
+            if (savedStudioRoles != null) settings.StudioRoles = savedStudioRoles;
+            settings.GlobalLyricOffsetMs = savedOffsetMs;
+            // Always preserve user's global ReducedMotion accessibility preference across theme switches.
+            settings.ReducedMotion = savedReducedMotion;
+
             settings.SanitizeBounds();
         }
 
@@ -116,7 +377,14 @@ namespace Ahenk.Domain
                 PresetId = settings.ActivePresetId,
                 LightMode = settings.Mode,
                 LightPattern = settings.SurroundLightPattern,
-                ThirdHex = settings.ColorCount == 3 ? settings.Color3 : null,
+                ColorCount = Math.Max(1, Math.Min(5, settings.ColorCount)),
+                ThirdHex = settings.ColorCount >= 3 ? settings.Color3 : null,
+                FourthHex = settings.ColorCount >= 4 ? settings.Color4 : null,
+                FifthHex = settings.ColorCount >= 5 ? settings.Color5 : null,
+                ColorWeights = new[] { settings.Color1Weight, settings.Color2Weight, settings.Color3Weight, settings.Color4Weight, settings.Color5Weight },
+                ColorBrightnesses = new[] { settings.Color1Brightness, settings.Color2Brightness, settings.Color3Brightness, settings.Color4Brightness, settings.Color5Brightness },
+                ColorPositions = new[] { settings.Color1Position, settings.Color2Position, settings.Color3Position, settings.Color4Position, settings.Color5Position },
+                CustomStopPositions = settings.CustomStopPositions,
                 LyricStyle = settings.LyricStyle,
                 ConstellationTheme = settings.ConstellationTheme,
                 BackgroundMode = settings.BackgroundMode,
@@ -165,6 +433,14 @@ namespace Ahenk.Domain
             return restored;
         }
 
+        static double[] CloneDoubleArray(double[] src)
+        {
+            if (src == null) return null;
+            var copy = new double[src.Length];
+            Array.Copy(src, copy, src.Length);
+            return copy;
+        }
+
         public AhenkScene DuplicateScene(string id)
         {
             var src = FindById(id);
@@ -178,7 +454,14 @@ namespace Ahenk.Domain
                 PresetId = src.PresetId,
                 LightMode = src.LightMode,
                 LightPattern = src.LightPattern,
+                ColorCount = src.ColorCount,
                 ThirdHex = src.ThirdHex,
+                FourthHex = src.FourthHex,
+                FifthHex = src.FifthHex,
+                ColorWeights = CloneDoubleArray(src.ColorWeights),
+                ColorBrightnesses = CloneDoubleArray(src.ColorBrightnesses),
+                ColorPositions = CloneDoubleArray(src.ColorPositions),
+                CustomStopPositions = src.CustomStopPositions,
                 LyricStyle = src.LyricStyle,
                 ConstellationTheme = src.ConstellationTheme,
                 BackgroundMode = src.BackgroundMode,
@@ -238,6 +521,72 @@ namespace Ahenk.Domain
         void SeedBuiltInScenes()
         {
             scenes.Clear();
+            // Phase 9.8 Signature Themes Collection (01..08)
+            scenes.Add(new AhenkScene {
+                Id = "theme-midnight", Name = "01. Midnight", IsBuiltIn = true,
+                Description = "Minimal, koyu, sakin ve düşük parlaklıkta gece dinleme atmosferi.",
+                LightMode = "Velvet Night", LightPattern = "Uniform", LyricStyle = "Minimal",
+                ConstellationTheme = "MonochromeStars", BackgroundMode = "OledBlack", BackgroundIntensity = 22,
+                ColorMode = "Custom", PrimaryHex = "#6C7A96", SecondaryHex = "#252B3B", ThirdHex = "#8BE7CE",
+                AccentHex = "#E6EBF5", MusicSensitivity = 48, MotionIntensity = 45, ReducedMotion = false,
+                MultiDisplayMode = "Focus", UseAlbumColors = false, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-aurora", Name = "02. Aurora", IsBuiltIn = true,
+                Description = "Akışkan kutup renkleri, yumuşak hareket ve dengeli kontrast.",
+                LightMode = "Aurora", LightPattern = "MovingGradient", LyricStyle = "Constellation",
+                ConstellationTheme = "AlbumConstellation", BackgroundMode = "Aurora", BackgroundIntensity = 72,
+                ColorMode = "AlbumAuto", PrimaryHex = "#34D8C2", SecondaryHex = "#635BFF", ThirdHex = "#8BE7CE",
+                AccentHex = "#A8FFF0", MusicSensitivity = 76, MotionIntensity = 86, ReducedMotion = false,
+                MultiDisplayMode = "Panorama", UseAlbumColors = true, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-neon-pulse", Name = "03. Neon Pulse", IsBuiltIn = true,
+                Description = "Müzik tepkili, enerjik kenar ışıkları ve dinamik kinetik tipografi.",
+                LightMode = "Music Sync", LightPattern = "AlternatingBeat", LyricStyle = "KineticType",
+                ConstellationTheme = "AlbumConstellation", BackgroundMode = "Obsidian", BackgroundIntensity = 58,
+                ColorMode = "Custom", PrimaryHex = "#FF4D8D", SecondaryHex = "#38BDF8", ThirdHex = "#A78BFA",
+                AccentHex = "#FF85B3", MusicSensitivity = 96, MotionIntensity = 96, ReducedMotion = false,
+                MultiDisplayMode = "Panorama", UseAlbumColors = false, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-cinema", Name = "04. Cinema", IsBuiltIn = true,
+                Description = "Albüm kapağı odaklı, sinematik söz akışı ve kontrollü derinlik.",
+                LightMode = "Silk Current", LightPattern = "Uniform", LyricStyle = "Cinematic",
+                ConstellationTheme = "GoldenNight", BackgroundMode = "AlbumAmbient", BackgroundIntensity = 52,
+                ColorMode = "AlbumAuto", PrimaryHex = "#E7B873", SecondaryHex = "#5A4E6E", ThirdHex = "#C084FC",
+                AccentHex = "#F4C97A", MusicSensitivity = 64, MotionIntensity = 78, ReducedMotion = false,
+                MultiDisplayMode = "Focus", UseAlbumColors = true, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-developer", Name = "05. Developer", IsBuiltIn = true,
+                Description = "Code Flow Studio odaklı, sinematik editör estetiği ve pembe vurgu.",
+                LightMode = "Silk Current", LightPattern = "LeftToRight", LyricStyle = "CodeFlow",
+                ConstellationTheme = "AlbumConstellation", BackgroundMode = "Obsidian", BackgroundIntensity = 36,
+                ColorMode = "Custom", PrimaryHex = "#FF5F9E", SecondaryHex = "#5EEAD4", ThirdHex = "#818CF8",
+                AccentHex = "#FF6B9D", MusicSensitivity = 72, MotionIntensity = 88, ReducedMotion = false,
+                MultiDisplayMode = "DualPerspective", UseAlbumColors = false, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-pure", Name = "06. Pure", IsBuiltIn = true,
+                Description = "Düşük hareket, göz yormayan sade tipografi ve dikkat dağıtmayan yüzey.",
+                LightMode = "Static", LightPattern = "Uniform", LyricStyle = "Editorial",
+                ConstellationTheme = "MonochromeStars", BackgroundMode = "StaticCustom", BackgroundIntensity = 24,
+                ColorMode = "Custom", PrimaryHex = "#CBD5E1", SecondaryHex = "#475569",
+                AccentHex = "#F8FAFC", MusicSensitivity = 32, MotionIntensity = 35, ReducedMotion = true,
+                MultiDisplayMode = "Focus", UseAlbumColors = false, ShowStageMetadata = false });
+            scenes.Add(new AhenkScene {
+                Id = "theme-afterglow", Name = "07. Afterglow", IsBuiltIn = true,
+                Description = "Sıcak kehribar ve gün batımı tonlarında yumuşak geçişli atmosfer.",
+                LightMode = "Horizon", LightPattern = "CenterOutward", LyricStyle = "FloatingWords",
+                ConstellationTheme = "GoldenNight", BackgroundMode = "AlbumAmbient", BackgroundIntensity = 66,
+                ColorMode = "Custom", PrimaryHex = "#FF8B5E", SecondaryHex = "#E04868", ThirdHex = "#FFD08A",
+                AccentHex = "#FFD59A", MusicSensitivity = 68, MotionIntensity = 80, ReducedMotion = false,
+                MultiDisplayMode = "Panorama", UseAlbumColors = false, ShowStageMetadata = true });
+            scenes.Add(new AhenkScene {
+                Id = "theme-immersive", Name = "08. Immersive", IsBuiltIn = true,
+                Description = "Çoklu ekran deneyimine özel dinamik sahne ve albüm uyumlu ışık akışı.",
+                LightMode = "Prism Tide", LightPattern = "SilkRelay", LyricStyle = "Constellation",
+                ConstellationTheme = "AlbumConstellation", BackgroundMode = "Aurora", BackgroundIntensity = 78,
+                ColorMode = "AlbumAuto", PrimaryHex = "#64E6CB", SecondaryHex = "#8B80F9", ThirdHex = "#FF86B8",
+                AccentHex = "#B8FFF0", MusicSensitivity = 86, MotionIntensity = 94, ReducedMotion = false,
+                MultiDisplayMode = "Panorama", UseAlbumColors = true, ShowStageMetadata = true });
+
             scenes.Add(new AhenkScene {
                 Id = "ember-orbit", Name = "Kızıl Yörünge", IsBuiltIn = true,
                 Description = "Mercan ve kehribar ışık izleri, koyu zeminde altın yıldızlar.",

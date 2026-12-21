@@ -77,11 +77,21 @@ namespace Ahenk.Services.Lighting
         double beatAccent;
         double beatRefractorySec;
         double adaptiveEnergyAvg = 0.35;
+        readonly SpatialLightProfile outgoing = new SpatialLightProfile();
+        string lastActiveMode;
+        double fadeElapsed, fadeDuration;
 
         public bool IsColorTransitioning
         {
             get
             {
+                if (fadeElapsed < fadeDuration) return true;
+                return PaletteMoving();
+            }
+        }
+
+        bool PaletteMoving()
+        {
                 double diff = 0;
                 for (int i = 0; i < 5; i++)
                 {
@@ -90,7 +100,35 @@ namespace Ahenk.Services.Lighting
                         + Math.Abs(targetLabs[i].B - currLabs[i].B);
                 }
                 return diff > 0.015;
+        }
+
+        void BlendEffect(double dt)
+        {
+            if (fadeElapsed >= fadeDuration) return;
+            fadeElapsed = Math.Min(fadeDuration, fadeElapsed + dt);
+            if (fadeElapsed >= fadeDuration) return;
+            double t = fadeElapsed / fadeDuration;
+            double old = 1 - t * t * (3 - 2 * t);
+            var spatial = state.Spatial;
+            for (int i = 0; i < spatial.ActivePointCount; i++)
+            {
+                var a = outgoing.Points[i];
+                var b = spatial.Points[i];
+                if (outgoing.ActivePointCount != spatial.ActivePointCount)
+                    outgoing.SampleInterpolated(i / (double)spatial.ActivePointCount,
+                        out a.Energy, out a.Intensity, out a.Color, out a.Thickness,
+                        out a.GlowRadius, out a.GlowIntensity, out a.Softness);
+                b.Color = ColorScience.LerpOklab(b.Color, a.Color, old);
+                b.Energy += old * (a.Energy - b.Energy);
+                b.Intensity += old * (a.Intensity - b.Intensity);
+                b.Thickness += old * (a.Thickness - b.Thickness);
+                b.GlowRadius += old * (a.GlowRadius - b.GlowRadius);
+                b.GlowIntensity += old * (a.GlowIntensity - b.GlowIntensity);
+                b.Softness += old * (a.Softness - b.Softness);
+                spatial.Points[i] = b;
             }
+            spatial.CoreWeight += old * (outgoing.CoreWeight - spatial.CoreWeight);
+            spatial.SyncEdgeSummaries();
         }
 
         public bool IsFadingOut
@@ -147,6 +185,8 @@ namespace Ahenk.Services.Lighting
 
         public void Reset()
         {
+            lastActiveMode = null;
+            fadeElapsed = fadeDuration = 0;
             smoothedLevel = 0;
             smoothedGlow = 0.35;
             motionTime = 0;
@@ -272,9 +312,7 @@ namespace Ahenk.Services.Lighting
                 clockTime += safeDt;
 
             var s = settings ?? new LightSettings();
-            string requestedMode = string.Equals(LightSettings.NormalizeDirectorMode(s.LightingDirectorMode), "Manual", StringComparison.Ordinal)
-                ? s.EffectiveMode
-                : director.EvaluateSuggestedMode(s, lastAlbumPalette, audio, clockTime);
+            string requestedMode = director.EvaluateSuggestedMode(s, lastAlbumPalette, audio, clockTime);
             string mode = LightSettings.NormalizeMode(requestedMode);
             bool reduced = s.ReducedMotion;
 
@@ -282,14 +320,24 @@ namespace Ahenk.Services.Lighting
             ResolvePaletteTargets(s, audio);
 
             double crossfadeSec = Math.Max(0.20, Math.Min(3.0, s.TransitionDurationMs / 1000.0));
-            double colorAlpha = 1.0 - Math.Exp(-safeDt / (crossfadeSec * 0.45));
+            // Snapshot the visible mix before the next behavior overwrites the reusable
+            // buffer. A second switch mid-fade therefore starts from the last frame.
+            if (!activeAndEnabled || reduced) fadeElapsed = fadeDuration = 0;
+            else if (lastActiveMode != null && lastActiveMode != mode)
+            {
+                outgoing.CopyFrom(state.Spatial);
+                fadeElapsed = 0;
+                fadeDuration = Math.Min(.8, crossfadeSec);
+            }
+            lastActiveMode = activeAndEnabled ? mode : null;
+            double colorAlpha = 1.0 - Math.Exp(-safeDt / (reduced ? .08 : crossfadeSec * .32));
             for (int i = 0; i < 5; i++)
             {
                 currLabs[i].L += (targetLabs[i].L - currLabs[i].L) * colorAlpha;
                 currLabs[i].A += (targetLabs[i].A - currLabs[i].A) * colorAlpha;
                 currLabs[i].B += (targetLabs[i].B - currLabs[i].B) * colorAlpha;
             }
-            if (!IsColorTransitioning)
+            if (!PaletteMoving())
             {
                 for (int i = 0; i < 5; i++) currLabs[i] = targetLabs[i];
             }
@@ -349,7 +397,7 @@ namespace Ahenk.Services.Lighting
                     : 0;
                 bool beatPhaseEdge = s.BeatPredictionEnabled && audio.IsBeatLocked && audio.BpmConfidence >= 0.58 && audio.BeatStrength > 0.35
                     && (audio.BeatPhase < 0.08 || (leadWindow > 0 && audio.BeatPhase >= 1.0 - leadWindow));
-                bool strongOnset = bassOnset > 0.55;
+                bool strongOnset = bassOnset > 0.30;
                 if (beatRefractorySec <= 0 && (strongOnset || beatPhaseEdge))
                 {
                     double rawPulse = strongOnset ? bassOnset : audio.BeatStrength;
@@ -442,14 +490,18 @@ namespace Ahenk.Services.Lighting
                 }
             }
 
+            BlendEffect(safeDt);
             targetLevel = Sanitize01(targetLevel);
             targetGlow = Clamp(Sanitize(targetGlow, 0.45), 0.15, 1.0);
 
             double tau = targetLevel > smoothedLevel ? attackSec : releaseSec;
             double nextLevel = smoothedLevel + (targetLevel - smoothedLevel) * (1.0 - Math.Exp(-safeDt / Math.Max(0.01, tau)));
             double maxUp = (reduced ? 1.3 : 4.0) * safeDt;
+            double maxDown = (reduced ? 1.6 : 6.0) * safeDt;
             if (nextLevel - smoothedLevel > maxUp)
                 nextLevel = smoothedLevel + maxUp;
+            else if (smoothedLevel - nextLevel > maxDown)
+                nextLevel = smoothedLevel - maxDown;
 
             smoothedLevel = Sanitize01(nextLevel);
             smoothedGlow += (targetGlow - smoothedGlow) * (1.0 - Math.Exp(-safeDt / Math.Max(0.04, releaseSec * 0.8)));

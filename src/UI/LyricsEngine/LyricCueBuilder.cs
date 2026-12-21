@@ -23,8 +23,164 @@ namespace Ahenk.UI.LyricsEngine
         public string LineText;
     }
 
+    internal sealed class CachedLyricTimeline
+    {
+        public List<RenderCue> Cues;
+        public int[] CueTurns;
+        public double[] GroupStartTimes;
+        public int[] PrevCueIdxForTurn;
+        public int FirstVocalLineIndex;
+        public double FirstVocalAt;
+        public int SourceLineCount;
+        public long RevisionSignature;
+    }
+
     internal static class LyricCueBuilder
     {
+        const int MaxTimelineCacheEntries = 16;
+        static readonly object TimelineCacheLock = new object();
+        static readonly List<KeyValuePair<WeakReference, CachedLyricTimeline>> TimelineCache =
+            new List<KeyValuePair<WeakReference, CachedLyricTimeline>>(MaxTimelineCacheEntries);
+
+        internal static long ComputeLinesRevisionSignature(List<Line> lines)
+        {
+            if (lines == null || lines.Count == 0) return 0;
+            unchecked
+            {
+                long h = 17L * 31L + lines.Count;
+                int n = lines.Count;
+                int[] probeIdx = { 0, n / 2, n - 1 };
+                for (int p = 0; p < probeIdx.Length; p++)
+                {
+                    var ln = lines[probeIdx[p]];
+                    if (ln == null) continue;
+                    h = h * 31L + BitConverter.DoubleToInt64Bits(ln.At);
+                    h = h * 31L + BitConverter.DoubleToInt64Bits(ln.End);
+                    h = h * 31L + (ln.HasWordTiming && ln.Words != null ? ln.Words.Length : 0);
+                    h = h * 31L + (ln.Text != null ? ln.Text.GetHashCode() : 0);
+                }
+                return h;
+            }
+        }
+
+        public static CachedLyricTimeline GetOrBuildTimeline(List<Line> lines)
+        {
+            if (lines == null || lines.Count == 0)
+            {
+                return new CachedLyricTimeline
+                {
+                    Cues = new List<RenderCue>(),
+                    CueTurns = new int[0],
+                    GroupStartTimes = new double[0],
+                    PrevCueIdxForTurn = new int[0],
+                    FirstVocalLineIndex = -1,
+                    FirstVocalAt = 0,
+                    SourceLineCount = 0,
+                    RevisionSignature = 0
+                };
+            }
+
+            long sig = ComputeLinesRevisionSignature(lines);
+            lock (TimelineCacheLock)
+            {
+                for (int i = TimelineCache.Count - 1; i >= 0; i--)
+                {
+                    var entry = TimelineCache[i];
+                    var target = entry.Key.Target as List<Line>;
+                    if (target == null)
+                    {
+                        TimelineCache.RemoveAt(i);
+                        continue;
+                    }
+                    if (ReferenceEquals(target, lines) && entry.Value.RevisionSignature == sig && entry.Value.SourceLineCount == lines.Count)
+                    {
+                        if (i != TimelineCache.Count - 1)
+                        {
+                            TimelineCache.RemoveAt(i);
+                            TimelineCache.Add(entry);
+                        }
+                        return entry.Value;
+                    }
+                }
+            }
+
+            var cues = BuildWordCues(lines);
+            int cCount = cues.Count;
+            var turns = new int[cCount];
+            var groupStarts = new double[cCount];
+            var prevForTurn = new int[cCount];
+
+            if (cCount > 0)
+            {
+                int t = 0;
+                double grpStart = cues[0].At;
+                double lastTurnAt = cues[0].At;
+                int prevLastIdx = -1;
+                turns[0] = 0;
+                groupStarts[0] = grpStart;
+                prevForTurn[0] = -1;
+
+                for (int i = 1; i < cCount; i++)
+                {
+                    double dt = cues[i].At - lastTurnAt;
+                    if (dt >= 0.14 || cues[i].IsLineStart)
+                    {
+                        prevLastIdx = i - 1;
+                        t++;
+                        grpStart = cues[i].At;
+                        lastTurnAt = cues[i].At;
+                    }
+                    turns[i] = t;
+                    groupStarts[i] = grpStart;
+                    prevForTurn[i] = prevLastIdx;
+                }
+            }
+
+            int firstVocalIdx = -1;
+            double firstVocalAt = 0;
+            for (int li = 0; li < lines.Count; li++)
+            {
+                var ln = lines[li];
+                if (ln != null && !ln.IsSilenceMarker && !string.IsNullOrWhiteSpace(ln.Text))
+                {
+                    firstVocalIdx = li;
+                    firstVocalAt = ln.At;
+                    break;
+                }
+            }
+
+            var built = new CachedLyricTimeline
+            {
+                Cues = cues,
+                CueTurns = turns,
+                GroupStartTimes = groupStarts,
+                PrevCueIdxForTurn = prevForTurn,
+                FirstVocalLineIndex = firstVocalIdx,
+                FirstVocalAt = firstVocalAt,
+                SourceLineCount = lines.Count,
+                RevisionSignature = sig
+            };
+
+            lock (TimelineCacheLock)
+            {
+                for (int i = TimelineCache.Count - 1; i >= 0; i--)
+                {
+                    var target = TimelineCache[i].Key.Target as List<Line>;
+                    if (target == null || ReferenceEquals(target, lines))
+                        TimelineCache.RemoveAt(i);
+                }
+                while (TimelineCache.Count >= MaxTimelineCacheEntries)
+                    TimelineCache.RemoveAt(0);
+                TimelineCache.Add(new KeyValuePair<WeakReference, CachedLyricTimeline>(new WeakReference(lines), built));
+            }
+            return built;
+        }
+
+        internal static void ClearTimelineCacheForTests()
+        {
+            lock (TimelineCacheLock) TimelineCache.Clear();
+        }
+
         public static List<RenderCue> BuildWordCues(List<Line> lines)
         {
             var cues = new List<RenderCue>();

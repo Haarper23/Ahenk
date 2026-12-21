@@ -382,6 +382,40 @@ namespace Ahenk.Tests
         }
 
         // 6. ALL 12 STYLES: PIXEL PRESENCE, NO OVERFLOW CLIPPING, FONTS, DPI, ASPECTS, REDUCED MOTION, FPS INDEPENDENCE
+        public static void ExportPhase9(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            var doc = LrcParser.ParseDocument("[00:00.00]Ufukta ince bir çizgi\n[00:02.00]Deniz usulca uyanır\n[00:04.00]<00:04.00>Gecenin <00:04.60>rengi <00:05.30>avuçlarımda\n[00:06.50]Bir ışık düşer kıyıya", "Preview");
+            foreach (int width in new[] { 640, 320 })
+            {
+                int height = width == 640 ? 360 : 550;
+                var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 2, Columns = 2, Width = width*2, Height = height*2 };
+                var hosts = new List<LyricStageHost>();
+                foreach (var style in new[] { LyricStyleId.Messenger, LyricStyleId.CodeFlow, LyricStyleId.KineticType, LyricStyleId.Editorial })
+                {
+                    var host = new LyricStageHost();
+                    host.SetStyle(style);
+                    host.SetPalette(Color.FromRgb(112, 220, 235), Colors.Orchid);
+                    hosts.Add(host);
+                    grid.Children.Add(new Border { Child = host, Background = new LinearGradientBrush(Color.FromRgb(29,22,50), Color.FromRgb(7,12,22), 45), Margin = new Thickness(1) });
+                }
+                var size = new Size(grid.Width, grid.Height);
+                grid.Measure(size); grid.Arrange(new Rect(size)); grid.UpdateLayout();
+                var settings = new LightSettings { LyricSize = 32 };
+                var album = CreateTestCover();
+                foreach (int ms in new[] { 4060, 4890, 5580 })
+                {
+                    foreach (var host in hosts) host.Sync(doc.Lines, doc.TimingKind, ms/1000.0, .45, false, null, settings, album, "Kıyıda", "Ahenk", true, false);
+                    grid.UpdateLayout();
+                    var bitmap = new RenderTargetBitmap(width*2, height*2, 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(grid);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using (var file = File.Create(Path.Combine(folder, width + "-" + ms + ".png"))) encoder.Save(file);
+                }
+            }
+        }
+
         static void TestAll12StylesRenderingOverflowAndDeterminism()
         {
             string lrc =
@@ -417,7 +451,7 @@ namespace Ahenk.Tests
 
             // Aspect ratio & High DPI matrix on Signature + Constellation + AlbumCanvas
             var matrixSizes = new[] { new Size(1280, 720), new Size(1720, 720), new Size(2560, 720), new Size(720, 1280) };
-            var matrixStyles = new[] { LyricStyleId.AhenkSignature, LyricStyleId.Constellation, LyricStyleId.AlbumCanvas };
+            var matrixStyles = new[] { LyricStyleId.AhenkSignature, LyricStyleId.Constellation, LyricStyleId.AlbumCanvas, LyricStyleId.Messenger, LyricStyleId.CodeFlow, LyricStyleId.KineticType, LyricStyleId.Editorial };
             foreach (var stId in matrixStyles)
             {
                 foreach (var sz in matrixSizes)

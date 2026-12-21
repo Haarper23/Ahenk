@@ -182,7 +182,9 @@ namespace Ahenk.Services.Lyrics
             doc.SourceLabel = sourceLabel ?? "";
             doc.CacheKind = cacheKind;
 
-            var lines = Parse(input);
+            var lines = TtmlParser.LooksLikeTtml(input) ? TtmlParser.Parse(input) : Parse(input);
+            if (lines.Count > 0 && TtmlParser.LooksLikeTtml(input) && string.IsNullOrWhiteSpace(doc.SourceLabel))
+                doc.SourceLabel = "TTML";
             if (lines.Count > 0)
             {
                 int wordTimedLines = 0;

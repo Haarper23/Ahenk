@@ -1,0 +1,7 @@
+# AHENK — Phase 9.7 Known Limitations (`0.9.7`)
+
+1. **Live Spotify Desktop & Physical Triple-Monitor Verification:** `-LiveSpotifyLyrics`, `-LiveTriple`, `-LiveDual`, `-LiveAmbient`, `-LiveCurrent`, and `-ProbeSpotify` were not executed in this automated run (`NOT VERIFIED`). Multi-display frame synchronization and Bluetooth latency claims beyond user-adjustable calibration must be validated on physical hardware during Phase 9.8 acceptance testing.
+2. **Estimated Word Timing (`EstimatedWord`) Remains Heuristic:** When LRCLIB or local LRC only provides line timestamps (no `<mm:ss.xx>` or TTML `<span>` tags), `WordTimingEstimator 2.0` estimates per-word timing from syllables, graphemes, punctuation, and sustained vowel cues (`IsEstimated = true`). It is NOT AI vocal forced alignment.
+3. **Zero-Dependency Audio Signal Boundaries:** Mixed stereo loopback FFT cannot isolate vocals from drums/guitars deterministically. Optional beat-grid hints remain strictly capped and disabled for low-confidence signals.
+4. **LRCLIB Catalog Coverage:** Live availability of synced or word-timed lyrics depends on LRCLIB public catalog coverage and rate limits; tracks with `Ambiguous` or missing lyrics fall back safely to `AlbumCanvas` / `Ambient` or manual `.lrc`/`.ttml` import.
+5. **GIF Visual Evidence Constraints:** Animated evidence in `outputs\phase97\` uses `.NET` `GifBitmapEncoder` 256-color quantization at `640x360` (`30 FPS`), paired with native `1280x720` PNG keyframes, to preserve zero external production dependencies (`ffmpeg` absent).

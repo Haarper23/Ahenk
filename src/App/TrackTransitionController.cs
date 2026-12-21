@@ -3,7 +3,20 @@ using Ahenk.UI.Motion;
 
 namespace Ahenk.App
 {
-    // Phase 8.7 — Coordinates track transitions so metadata, cover art, palette, lyrics, and scenes
+    internal enum TransitionPhase
+    {
+        Idle,
+        TrackChanging,
+        Outgoing,
+        IdentityConfirmed,
+        IncomingArtwork,
+        IncomingPalette,
+        LyricsReady,
+        VocalEntry,
+        Stable
+    }
+
+    // Phase 8.7 + 9.7 — Coordinates track transitions so metadata, cover art, palette, lyrics, and scenes
     // never suffer stale async overwrites or block immediate lyric arrival during rapid skips.
     internal sealed class TrackTransitionController
     {
@@ -27,6 +40,7 @@ namespace Ahenk.App
         public bool PaletteCommitted { get { return paletteCommitted; } }
         public bool LyricsCommitted { get { return lyricsCommitted; } }
         public bool SceneCommitted { get { return sceneCommitted; } }
+        public TransitionPhase CurrentPhase { get; private set; }
 
         public long BeginTrack(string trackKey)
         {
@@ -37,12 +51,14 @@ namespace Ahenk.App
             paletteCommitted = false;
             lyricsCommitted = false;
             sceneCommitted = false;
+            CurrentPhase = string.IsNullOrEmpty(activeTrackKey) ? TransitionPhase.Idle : TransitionPhase.TrackChanging;
             return generation;
         }
 
         public void ResetToIdle()
         {
             BeginTrack("");
+            CurrentPhase = TransitionPhase.Idle;
         }
 
         public bool IsCurrent(long tokenGen, string trackKey)
@@ -54,6 +70,7 @@ namespace Ahenk.App
         {
             if (!IsCurrent(tokenGen, trackKey)) return false;
             metadataCommitted = true;
+            if (CurrentPhase < TransitionPhase.IdentityConfirmed) CurrentPhase = TransitionPhase.IdentityConfirmed;
             return true;
         }
 
@@ -61,6 +78,7 @@ namespace Ahenk.App
         {
             if (!IsCurrent(tokenGen, trackKey)) return false;
             coverCommitted = true;
+            if (CurrentPhase < TransitionPhase.IncomingArtwork) CurrentPhase = TransitionPhase.IncomingArtwork;
             return true;
         }
 
@@ -68,6 +86,7 @@ namespace Ahenk.App
         {
             if (!IsCurrent(tokenGen, trackKey)) return false;
             paletteCommitted = true;
+            if (CurrentPhase < TransitionPhase.IncomingPalette) CurrentPhase = TransitionPhase.IncomingPalette;
             return true;
         }
 
@@ -75,6 +94,7 @@ namespace Ahenk.App
         {
             if (!IsCurrent(tokenGen, trackKey)) return false;
             lyricsCommitted = true;
+            if (CurrentPhase < TransitionPhase.LyricsReady) CurrentPhase = TransitionPhase.LyricsReady;
             return true;
         }
 
@@ -82,7 +102,14 @@ namespace Ahenk.App
         {
             if (!IsCurrent(tokenGen, trackKey)) return false;
             sceneCommitted = true;
+            CurrentPhase = TransitionPhase.Stable;
             return true;
+        }
+
+        public void NotifyVocalEntered(long tokenGen, string trackKey)
+        {
+            if (IsCurrent(tokenGen, trackKey) && CurrentPhase < TransitionPhase.VocalEntry)
+                CurrentPhase = TransitionPhase.VocalEntry;
         }
 
         public static string NormalizeTransitionStyle(string style)

@@ -72,6 +72,19 @@ namespace Ahenk.UI.Windows
         readonly CheckBox lyricUseAlbumColors = new CheckBox(), desktopUseActiveStyle = new CheckBox(), desktopShowPlate = new CheckBox(), lightingFollowsLyrics = new CheckBox();
         readonly CheckBox dialogueLightCheck = new CheckBox(), dialogueAltSidesCheck = new CheckBox();
         readonly CheckBox minimalNextLineCheck = new CheckBox(), showStageMetaCheck = new CheckBox(), constCameraTrackCheck = new CheckBox();
+        readonly ComboBox messengerLayoutPicker = new ComboBox();
+        readonly ComboBox codeFlowStoryModePicker = new ComboBox();
+        readonly ComboBox codeFlowExpPicker = new ComboBox(), codeFlowLangPicker = new ComboBox(), codeFlowThemePicker = new ComboBox();
+        readonly ComboBox codeFlowTypingPicker = new ComboBox(), codeFlowCursorPicker = new ComboBox(), codeFlowCursorThemePicker = new ComboBox(), codeFlowFreqPicker = new ComboBox();
+        readonly CheckBox cfCameraCheck = new CheckBox(), cfTabsCheck = new CheckBox(), cfBreadCheck = new CheckBox(), cfNumsCheck = new CheckBox();
+        readonly CheckBox cfIndentCheck = new CheckBox(), cfAlbumCardCheck = new CheckBox(), cfOrigLyricCheck = new CheckBox();
+        readonly CheckBox cfGhostCheck = new CheckBox(), cfAutoCheck = new CheckBox(), cfBracketCheck = new CheckBox();
+        readonly CheckBox cfSearchCheck = new CheckBox(), cfDiagCheck = new CheckBox(), cfTermCheck = new CheckBox(), cfChorusCheck = new CheckBox();
+        readonly CheckBox cfContrastCheck = new CheckBox(), cfRedGlowCheck = new CheckBox(), cfNoFlashCheck = new CheckBox();
+        readonly Button cfAdvToggle = new Button { Content = "Gelişmiş Code Flow Ayarları ▾", Margin = new Thickness(0, 4, 0, 4) };
+        readonly StackPanel cfAdvPanel = new StackPanel { Visibility = Visibility.Collapsed };
+        Slider cfWidthSlider, cfCamStrSlider, cfZoomSlider, cfGlowSlider;
+        readonly CheckBox messengerTypingCheck = new CheckBox(), codeFlowStoryCheck = new CheckBox(), intelDirectionCheck = new CheckBox();
         readonly Button advancedLyricsToggle = new Button { Content = "Gelişmiş Tipografi, Hareket & Yıldız Ayarları ▾", Margin = new Thickness(0, 8, 0, 4) };
         readonly StackPanel advancedLyricsPanel = new StackPanel { Visibility = Visibility.Collapsed };
         readonly Button resetLyricsBtn = new Button { Content = "Söz ayarlarını varsayılana döndür", Margin = new Thickness(0, 6, 0, 4) };
@@ -155,9 +168,14 @@ namespace Ahenk.UI.Windows
         public event Action<double> SkipLocalRequested;
         public event Action<string> SendSpotifyCommandRequested;
         public event Action ImportLyricsRequested;
+        public event Action ImportStoryRequested;
+        public event Action RemoveStoryRequested;
+        public event Action PreviewStoryRequested;
+        public event Action StoryModeChanged;
         public event Action RetrySaveManualLyricsRequested;
         public event Action ReSearchLyricsRequested;
         public event Action<LyricMatchResult> AlternativeMatchSelected;
+        public event Action ResetToAutoMatchRequested;
         public event Action GoldenConstellationRequested;
         public event Action<bool> DesktopLyricsEditModeToggled;
         public event Action ToggleDesktopLyricsRequested;
@@ -167,6 +185,8 @@ namespace Ahenk.UI.Windows
         public event Action OffsetSaveRequested;
         public event Action<int> GlobalOffsetChangeRequested;
         public event Action GlobalOffsetResetRequested;
+        public event Action<int> DeviceOffsetChangeRequested;
+        public event Action DeviceOffsetResetRequested;
         public event Action<string> DisplaySelectionChanged;
         public event Action<string> StageDisplaySelectionChanged;
         public event Action<string> LightModeChanged;
@@ -210,15 +230,85 @@ namespace Ahenk.UI.Windows
             return val;
         }
 
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct WinPt { public int X; public int Y; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr MonitorFromPoint(WinPt pt, uint dwFlags);
+
+        [System.Runtime.InteropServices.DllImport("shcore.dll")]
+        static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        internal static Rect ComputeTargetWindowBounds(Rect workAreaDip, Rect? savedBoundsDip)
+        {
+            double waW = Math.Max(420.0, workAreaDip.Width);
+            double waH = Math.Max(420.0, workAreaDip.Height);
+            bool portrait = waH > waW * 1.05;
+
+            double maxW = Math.Max(400.0, waW - 24.0);
+            double maxH = Math.Max(420.0, waH - 24.0);
+            double targetW = portrait ? Math.Min(maxW, Math.Min(1020.0, waW * 0.94)) : Math.Min(1440.0, maxW);
+            double targetH = portrait ? Math.Min(maxH, Math.Min(1160.0, waH * 0.84)) : Math.Min(900.0, maxH);
+
+            double left = workAreaDip.Left + Math.Max(0.0, (waW - targetW) * 0.5);
+            double top = workAreaDip.Top + Math.Max(0.0, (waH - targetH) * 0.5);
+
+            if (savedBoundsDip.HasValue && savedBoundsDip.Value.Width >= 400.0 && savedBoundsDip.Value.Height >= 420.0)
+            {
+                var sv = savedBoundsDip.Value;
+                targetW = Math.Max(400.0, Math.Min(maxW, sv.Width));
+                targetH = Math.Max(420.0, Math.Min(maxH, sv.Height));
+                left = Math.Max(workAreaDip.Left, Math.Min(workAreaDip.Right - targetW, sv.Left));
+                top = Math.Max(workAreaDip.Top, Math.Min(workAreaDip.Bottom - targetH, sv.Top));
+            }
+            return new Rect(left, top, targetW, targetH);
+        }
+
+        static Rect ResolveStartupWorkAreaDip()
+        {
+            try
+            {
+                var cur = System.Windows.Forms.Control.MousePosition;
+                var scr = System.Windows.Forms.Screen.FromPoint(cur);
+                double sx = 1.0, sy = 1.0;
+                try
+                {
+                    IntPtr hMon = MonitorFromPoint(new WinPt { X = cur.X, Y = cur.Y }, 2);
+                    if (hMon != IntPtr.Zero)
+                    {
+                        uint dx, dy;
+                        if (GetDpiForMonitor(hMon, 0, out dx, out dy) == 0 && dx >= 72 && dy >= 72)
+                        {
+                            sx = dx / 96.0;
+                            sy = dy / 96.0;
+                        }
+                    }
+                }
+                catch (Exception) { }
+                return new Rect(
+                    scr.WorkingArea.Left / sx,
+                    scr.WorkingArea.Top / sy,
+                    scr.WorkingArea.Width / sx,
+                    scr.WorkingArea.Height / sy);
+            }
+            catch (Exception)
+            {
+                return SystemParameters.WorkArea;
+            }
+        }
+
         public StudioWindow(LightSettings lighting)
         {
             boundSettings = lighting;
             Title = "Ahenk";
-            Width = Math.Min(1440, SystemParameters.WorkArea.Width);
-            Height = Math.Min(900, SystemParameters.WorkArea.Height);
+            var initBounds = ComputeTargetWindowBounds(ResolveStartupWorkAreaDip(), null);
+            Width = initBounds.Width;
+            Height = initBounds.Height;
+            Left = initBounds.Left;
+            Top = initBounds.Top;
             MinWidth = 400;
             MinHeight = 420;
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowStartupLocation = WindowStartupLocation.Manual;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = false;
             ResizeMode = ResizeMode.CanResize;
@@ -237,6 +327,16 @@ namespace Ahenk.UI.Windows
             lightingStudioPreview.RenderCpuMeasured += ms => { accumulatedRasterMs += ms; };
             stylePreview.RenderCpuMeasured += ms => { accumulatedRasterMs += ms; };
 
+            PreviewKeyDown += delegate (object sender, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Escape && IsQuickControlsOverlayDrawerForTest)
+                {
+                    narrowDrawerOpen = false;
+                    if (arrangeAction != null) arrangeAction();
+                    e.Handled = true;
+                }
+            };
+
             Closing += delegate (object sender, System.ComponentModel.CancelEventArgs e)
             {
                 if (!allowRealClose)
@@ -245,6 +345,22 @@ namespace Ahenk.UI.Windows
                     Hide();
                 }
             };
+        }
+
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            try
+            {
+                var wa = ResolveStartupWorkAreaDip();
+                var clamped = ComputeTargetWindowBounds(wa, new Rect(Left, Top, Width, Height));
+                Width = clamped.Width;
+                Height = clamped.Height;
+                Left = clamped.Left;
+                Top = clamped.Top;
+                if (arrangeAction != null) arrangeAction();
+            }
+            catch (Exception) { }
         }
 
         public void ForceClose()
@@ -271,13 +387,34 @@ namespace Ahenk.UI.Windows
             SelectNavPage(words ? 2 : 1);
         }
 
+        internal string ActiveLightSectionTitleForTest { get; private set; }
+        internal string SongHeroTitleForTest { get { return song.Text; } }
+        internal string SongHeroArtistForTest { get { return artistLine.Text; } }
+        internal int ActiveQuickControlsTabForTest { get { return activeQuickTab; } }
+        internal bool IsQuickTabPanelVisibleForTest(int idx) { return idx >= 0 && idx < 3 && rightQuickTabPanels[idx] != null && rightQuickTabPanels[idx].Visibility == Visibility.Visible; }
+
         internal void SelectLightingSectionForVisualTest(int index)
         {
             OpenSettingsTabForVisualTest(false);
             SelectLightSection(index);
         }
 
-        public void SetSongText(string text) { song.Text = text; rightSongTitle.Text = text; }
+        public void SetSongText(string text)
+        {
+            string raw = text ?? "";
+            int sep = raw.IndexOf(" · ", StringComparison.Ordinal);
+            if (sep > 0)
+            {
+                song.Text = raw.Substring(0, sep).Trim();
+                artistLine.Text = raw.Substring(sep + 3).Trim();
+                artistLine.Visibility = string.IsNullOrWhiteSpace(artistLine.Text) ? Visibility.Collapsed : Visibility.Visible;
+            }
+            else
+            {
+                song.Text = raw;
+            }
+            rightSongTitle.Text = raw;
+        }
         public void SetPlaybackStatus(string text)
         {
             navSpotifySub.Text = string.IsNullOrEmpty(text) ? "Masaüstü medya oturumu hazır" : text;
@@ -344,13 +481,16 @@ namespace Ahenk.UI.Windows
         readonly JacketTransition jacket = new JacketTransition();
         public void SetCover(ImageSource sourceImage)
         {
-            jacket.Set(cover, sourceImage, boundSettings == null || boundSettings.ReducedMotion);
+            jacket.Set(cover, sourceImage, boundSettings == null || boundSettings.ReducedMotion,
+                boundSettings == null ? null : boundSettings.TrackTransitionStyle);
             showVinyl = sourceImage != null;
+            UpdateCinematicBackdrop(sourceImage);
+            waitingStageOverlay.Visibility = sourceImage == null ? Visibility.Visible : Visibility.Collapsed;
             PositionVinyl();
-            record.Visibility = sourceImage == null ? Visibility.Visible : Visibility.Hidden;
             RefreshAura();
             albumCardThumb.Source = sourceImage;
             rightCoverThumb.Source = sourceImage;
+            RefreshAmbientShortcut(boundSettings);
             albumCardFallback.Visibility = sourceImage == null ? Visibility.Visible : Visibility.Collapsed;
         }
         public ImageSource CurrentCover { get { return cover.Source; } }
@@ -374,12 +514,15 @@ namespace Ahenk.UI.Windows
         {
             lyricsDiagnostics.UpdateDiagnostics(info);
         }
-        public void SetOffsetMs(int offsetMs) { SetOffsetBreakdown(0, offsetMs); }
-        public void SetOffsetBreakdown(int globalMs, int trackMs)
+        public void SetOffsetMs(int offsetMs) { SetOffsetBreakdown(0, 0, offsetMs); }
+        public void SetOffsetBreakdown(int globalMs, int trackMs) { SetOffsetBreakdown(globalMs, 0, trackMs); }
+        public void SetOffsetBreakdown(int globalMs, int deviceMs, int trackMs)
         {
             adjustment.Text = "Genel: " + FormatSignedMs(globalMs)
+                + "  ·  Ses Cihazı: " + FormatSignedMs(deviceMs)
                 + "  ·  Bu şarkı: " + FormatSignedMs(trackMs)
-                + "  ·  Toplam: " + FormatSignedMs(globalMs + trackMs);
+                + "  ·  Toplam: " + FormatSignedMs(globalMs + deviceMs + trackMs)
+                + "   (Erken geliyorsa −, geç geliyorsa +)";
         }
         static string FormatSignedMs(int ms) { return ms == 0 ? "0 ms" : ms.ToString("+0;-0") + " ms"; }
         public void SetPreviewFlow(double phase)
@@ -464,12 +607,12 @@ namespace Ahenk.UI.Windows
         {
             appliedStyleId = style;
             for (int i = 0; i < rightStyleChips.Count; i++)
-                rightStyleChips[i].Background = (LyricStyleId)rightStyleChips[i].Tag == style ? Ink("#654938") : Ink("#2B2A34");
+                rightStyleChips[i].Background = (LyricStyleId)rightStyleChips[i].Tag == style ? Ink("#1E4643") : Ink("#191F2B");
             previewedStyleId = style;
             stylePreview.SetStyle(style);
             UpdateStyleContextVisibility();
-            var activeBg = Ink("#654938");
-            var idleBg = Ink("#34323C");
+            var activeBg = Ink("#1E4643");
+            var idleBg = Ink("#191F2B");
             for (int i = 0; i < styleButtons.Count; i++)
             {
                 var tag = (LyricStyleId)styleButtons[i].Tag;
@@ -492,7 +635,7 @@ namespace Ahenk.UI.Windows
             previewTitle.Text = LyricFrameContext.GetStyleDisplayName(previewedStyleId);
             previewStatusBadge.Text = changed ? "Önizleme   ·   Sahnede " + LyricFrameContext.GetStyleDisplayName(appliedStyleId) : "●   Sahnede";
             restorePreview.Visibility = applyPreviewStyleBtn.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
-            previewStatusBadge.Foreground = Ink(previewedStyleId != appliedStyleId ? "#9AD0FF" : "#F4C97A");
+            previewStatusBadge.Foreground = Ink(previewedStyleId != appliedStyleId ? "#9AD0FF" : "#94E7CE");
             applyPreviewStyleBtn.IsEnabled = previewedStyleId != appliedStyleId;
             if (boundSettings != null)
                 lyricStyleGallery.RefreshStates(previewedStyleId, appliedStyleId, boundSettings.FavoriteLyricStyles);
@@ -506,6 +649,11 @@ namespace Ahenk.UI.Windows
                 cinematicLayoutPanel.Visibility = previewedStyleId == LyricStyleId.Cinematic ? Visibility.Visible : Visibility.Collapsed;
             if (dialogueOptionsPanel != null)
                 dialogueOptionsPanel.Visibility = previewedStyleId == LyricStyleId.Dialogue ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public void SetCustomStory(LyricStoryDocument doc)
+        {
+            stylePreview.SetCustomStory(doc);
         }
 
         public void SyncStylePreview(List<Line> lines, LyricTimingKind kind, double mediaTime, double audioLevel, bool reduceMotion)
@@ -626,6 +774,7 @@ namespace Ahenk.UI.Windows
             {
                 lights.IsChecked = s.LightsEnabled;
                 captions.IsChecked = s.WordsEnabled;
+                if (s.ReducedMotion) FinishCoverMotion();
                 reducedMotion.IsChecked = s.ReducedMotion;
                 reducedMotionLighting.IsChecked = s.ReducedMotion;
 
@@ -712,6 +861,39 @@ namespace Ahenk.UI.Windows
                 lightingFollowsLyrics.IsChecked = s.LightingFollowsLyrics;
                 dialogueLightCheck.IsChecked = s.DialogueLightTheme;
                 dialogueAltSidesCheck.IsChecked = s.DialogueAlternatingSides;
+                messengerTypingCheck.IsChecked = s.MessengerTypingAnticipation;
+                codeFlowStoryCheck.IsChecked = s.CodeFlowStoryEnabled;
+                intelDirectionCheck.IsChecked = s.IntelligentDirectionEnabled;
+                SelectTag(messengerLayoutPicker, s.MessengerLayout);
+                SelectTag(codeFlowStoryModePicker, s.CodeFlowStoryMode);
+                SelectTag(codeFlowExpPicker, s.CodeFlowExperience);
+                SelectTag(codeFlowLangPicker, s.CodeFlowLanguage);
+                SelectTag(codeFlowThemePicker, s.CodeFlowTheme);
+                SelectTag(codeFlowTypingPicker, s.CodeFlowTypingStyle);
+                SelectTag(codeFlowCursorPicker, s.CodeFlowCursorStyle);
+                SelectTag(codeFlowCursorThemePicker, s.CodeFlowCursorTheme);
+                SelectTag(codeFlowFreqPicker, s.CodeFlowStoryFrequency);
+                cfCameraCheck.IsChecked = s.CodeFlowCameraEnabled;
+                cfTabsCheck.IsChecked = s.CodeFlowShowTabs;
+                cfBreadCheck.IsChecked = s.CodeFlowShowBreadcrumbs;
+                cfNumsCheck.IsChecked = s.CodeFlowShowLineNumbers;
+                cfIndentCheck.IsChecked = s.CodeFlowShowIndentGuides;
+                cfAlbumCardCheck.IsChecked = s.CodeFlowShowAlbumCard;
+                cfOrigLyricCheck.IsChecked = s.CodeFlowShowOriginalLyrics;
+                cfGhostCheck.IsChecked = s.CodeFlowGhostText;
+                cfAutoCheck.IsChecked = s.CodeFlowAutocomplete;
+                cfBracketCheck.IsChecked = s.CodeFlowAutoCloseBrackets;
+                cfSearchCheck.IsChecked = s.CodeFlowSearchOverlays;
+                cfDiagCheck.IsChecked = s.CodeFlowDiagnosticsWidgets;
+                cfTermCheck.IsChecked = s.CodeFlowTerminalEvents;
+                cfChorusCheck.IsChecked = s.CodeFlowChorusIntelligence;
+                cfContrastCheck.IsChecked = s.CodeFlowHighContrast;
+                cfRedGlowCheck.IsChecked = s.CodeFlowReducedGlow;
+                cfNoFlashCheck.IsChecked = s.CodeFlowDisableFlashing;
+                if (cfWidthSlider != null) cfWidthSlider.Value = s.CodeFlowEditorWidthPercent;
+                if (cfCamStrSlider != null) cfCamStrSlider.Value = s.CodeFlowCameraStrength;
+                if (cfZoomSlider != null) cfZoomSlider.Value = s.CodeFlowZoomIntensity;
+                if (cfGlowSlider != null) cfGlowSlider.Value = s.CodeFlowCursorGlow;
                 lyricHighlightHexBox.Text = s.LyricHighlightColor ?? "#F4C97A";
                 lyricSecondaryHexBox.Text = s.LyricSecondaryColor ?? "#A8A3B8";
                 SelectTag(lyricFontPicker, s.LyricFontFamily);
@@ -883,7 +1065,7 @@ namespace Ahenk.UI.Windows
                 var cardBtn = new Button
                 {
                     Tag = modeName,
-                    Width = 178,
+                    Width = 198,
                     Margin = new Thickness(0, 0, 8, 8),
                     Padding = new Thickness(8, 7, 8, 7),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch
@@ -918,7 +1100,7 @@ namespace Ahenk.UI.Windows
                     CornerRadius = new CornerRadius(4),
                     Padding = new Thickness(5, 1, 5, 1),
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    Child = new TextBlock { Text = desc.Category, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = AhenkDesignSystem.FrozenBrush(desc.PrimaryTint) }
+                    Child = new TextBlock { Text = desc.Category, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = AhenkDesignSystem.FrozenBrush(desc.PrimaryTint) }
                 };
                 topLine.Children.Add(catBadge);
                 cardStack.Children.Add(topLine);
@@ -926,11 +1108,11 @@ namespace Ahenk.UI.Windows
                 var thumb = new Image
                 {
                     Source = LightingEffectVisuals.GetPreviewImage(modeName),
-                    Height = 28,
-                    Stretch = Stretch.Fill,
+                    Height = 44,
+                    Stretch = Stretch.Uniform,
                     Margin = new Thickness(0, 5, 0, 5)
                 };
-                cardStack.Children.Add(new Border { CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = thumb });
+                cardStack.Children.Add(new Border { CornerRadius = new CornerRadius(5), ClipToBounds = true, Background = Ink("#080A0F"), Child = thumb });
 
                 var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
                 titleRow.Children.Add(BuildModeIcon(modeName));
@@ -940,9 +1122,9 @@ namespace Ahenk.UI.Windows
                 cardStack.Children.Add(new TextBlock
                 {
                     Text = desc.ShortSummary,
-                    FontSize = 10.5,
+                    FontSize = 11.5,
                     Foreground = Ink("#A9B4C6"),
-                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, Height = 32, LineHeight = 16,
                     Margin = new Thickness(0, 2, 0, 0)
                 });
 
@@ -952,10 +1134,12 @@ namespace Ahenk.UI.Windows
                     if (refreshingUi) return;
                     var cur = boundSettings ?? settings;
                     cur.SpotifyMode = null;
+                    cur.LightingDirectorMode = "Manual";
                     cur.Mode = modeName;
                     cur.RecordRecentLightingMode(modeName);
                     HighlightModeGroup(modeButtons, modeName);
                     HighlightModeGroup(rightModeChips, modeName);
+                    SelectTag(directorModeCombo, "Manual");
                     UpdateModeContextVisibility(cur);
                     if (LightModeChanged != null) LightModeChanged(modeName);
                     Raise(LightingChanged);
@@ -1160,6 +1344,7 @@ namespace Ahenk.UI.Windows
   </Style>
 
   <Style TargetType='Button'>
+    <Setter Property='HorizontalContentAlignment' Value='Center'/>
     <Setter Property='Foreground' Value='#F5F6F8'/>
     <Setter Property='Background' Value='#181E27'/>
     <Setter Property='BorderBrush' Value='#28303E'/>
@@ -1170,7 +1355,7 @@ namespace Ahenk.UI.Windows
       <Setter.Value>
         <ControlTemplate TargetType='Button'>
           <Border Name='box' Background='{TemplateBinding Background}' CornerRadius='9' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' Padding='{TemplateBinding Padding}'>
-            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            <ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property='IsMouseOver' Value='True'>
@@ -1448,7 +1633,7 @@ namespace Ahenk.UI.Windows
 
             var navRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 8) };
             root.Children.Add(navRow);
-            string[] secTitles = new[] { "Temel", "Temalar", "Color Studio", "Görünüm", "Hareket", "Müzik", "Ekranlar", "Performans" };
+            string[] secTitles = new[] { "Temel", "Temalar", "Renk Stüdyosu", "Görünüm", "Hareket", "Müzik", "Ekranlar", "Performans" };
             for (int i = 0; i < secTitles.Length; i++)
             {
                 int idx = i;
@@ -1482,9 +1667,11 @@ namespace Ahenk.UI.Windows
 
         void SelectLightSection(int index)
         {
+            string[] secNames = new[] { "Efektler", "Temalar Galerisi", "Renk Stüdyosu", "Optik & Katmanlar" };
+            ActiveLightSectionTitleForTest = (index >= 0 && index < secNames.Length) ? secNames[index] : "";
             activeLightSection = Math.Max(0, Math.Min(lightSections.Length - 1, index));
-            var activeBg = Ink("#654938");
-            var idleBg = Ink("#2B2A34");
+            var activeBg = Ink("#1E4643");
+            var idleBg = Ink("#191F2B");
             for (int i = 0; i < lightSections.Length; i++)
             {
                 lightSections[i].Visibility = i == activeLightSection ? Visibility.Visible : Visibility.Collapsed;
@@ -1517,7 +1704,7 @@ namespace Ahenk.UI.Windows
             galleryActions.Children.Add(resetDefaultsQuick);
             hdrRow.Children.Add(galleryActions);
 
-            var hdr = Label("Efekt Galerisi (19 Mod)", 14, "#F2E8DF");
+            var hdr = Label("Efekt galerisi  ·  " + LightingEngine.AllModes.Length, 15, "#E9EFF9");
             hdr.FontWeight = FontWeights.SemiBold;
             hdr.VerticalAlignment = VerticalAlignment.Center;
             hdrRow.Children.Add(hdr);
@@ -1594,7 +1781,7 @@ namespace Ahenk.UI.Windows
             var jumpRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             stack.Children.Add(jumpRow);
             AddCompactButton(jumpRow, new Button { FontSize = 11.5 }, "Temalar Galerisi →", delegate { SelectLightSection(1); });
-            AddCompactButton(jumpRow, new Button { FontSize = 11.5 }, "Color Studio →", delegate { SelectLightSection(2); });
+            AddCompactButton(jumpRow, new Button { FontSize = 11.5 }, "Renk Stüdyosu →", delegate { SelectLightSection(2); });
             AddCompactButton(jumpRow, new Button { FontSize = 11.5 }, "Optik & Katmanlar →", delegate { SelectLightSection(3); });
         }
 
@@ -2020,6 +2207,7 @@ namespace Ahenk.UI.Windows
                 bool enabled = reducedMotionLighting.IsChecked == true;
                 lighting.ReducedMotion = enabled;
                 reducedMotion.IsChecked = enabled;
+                if (enabled) FinishCoverMotion();
                 if (ReducedMotionToggled != null) ReducedMotionToggled(enabled);
                 Raise(LightingChanged);
             };
@@ -2298,7 +2486,17 @@ namespace Ahenk.UI.Windows
                 UpdatePreviewHeaderState();
                 Raise(LightingChanged);
             };
-            wordOptionsRoot.Children.Add(lyricStyleGallery);
+            // Independent scrollable gallery keeps the live previewBox sticky & visible when selecting lower cards (e.g. Code Flow).
+            var galleryScroll = new ScrollViewer
+            {
+                MaxHeight = 320,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Padding = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, 0, 8),
+                Content = lyricStyleGallery
+            };
+            wordOptionsRoot.Children.Add(galleryScroll);
 
             // 3. Context-Aware Style Options
             constellationThemePanel = new StackPanel { Margin = new Thickness(0, 6, 0, 4) };
@@ -2380,7 +2578,7 @@ namespace Ahenk.UI.Windows
             {
                 desktopEditModeActive = !desktopEditModeActive;
                 desktopEditPosBtn.Content = desktopEditModeActive ? "Konumu kaydet (Tamamla)" : "Masaüstü konumunu taşı";
-                desktopEditPosBtn.Background = Ink(desktopEditModeActive ? "#654938" : "#2E2C36");
+                desktopEditPosBtn.Background = Ink(desktopEditModeActive ? "#1E4643" : "#2E2C36");
                 if (DesktopLyricsEditModeToggled != null) DesktopLyricsEditModeToggled(desktopEditModeActive);
             };
             posRow.Children.Add(desktopPosPicker);
@@ -2419,6 +2617,7 @@ namespace Ahenk.UI.Windows
                 bool enabled = reducedMotion.IsChecked == true;
                 lighting.ReducedMotion = enabled;
                 reducedMotionLighting.IsChecked = enabled;
+                if (enabled) FinishCoverMotion();
                 if (ReducedMotionToggled != null) ReducedMotionToggled(enabled);
                 Raise(LightingChanged);
             };
@@ -2529,6 +2728,170 @@ namespace Ahenk.UI.Windows
             lyricShadowSlider = AddLightSlider(advancedLyricsPanel, "Metin gölgesi", 0, 100, lighting.LyricShadowStrength, "%", v => { lighting.LyricShadowStrength = v; });
             lyricDimSlider = AddLightSlider(advancedLyricsPanel, "Arka plan karartma", 0, 100, lighting.LyricBackgroundDimming, "%", v => { lighting.LyricBackgroundDimming = v; });
 
+            AddCheck(advancedLyricsPanel, intelDirectionCheck, "Akıllı Müzik Yönlendirmesi (bölüm dinamikleri)", lighting.IntelligentDirectionEnabled);
+            intelDirectionCheck.Click += delegate { if (!refreshingUi) { lighting.IntelligentDirectionEnabled = intelDirectionCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(advancedLyricsPanel, messengerTypingCheck, "Messenger 2.0 · Yazma beklentisi animasyonu", lighting.MessengerTypingAnticipation);
+            messengerTypingCheck.Click += delegate { if (!refreshingUi) { lighting.MessengerTypingAnticipation = messengerTypingCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(advancedLyricsPanel, codeFlowStoryCheck, "Code Flow Studio · Otomatik editör hikayesi", lighting.CodeFlowStoryEnabled);
+            codeFlowStoryCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowStoryEnabled = codeFlowStoryCheck.IsChecked == true; Raise(LightingChanged); } };
+
+            var cfPrimaryWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
+            codeFlowExpPicker.Width = 175; codeFlowExpPicker.Margin = new Thickness(0, 0, 6, 4);
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Otomatik Yönetmen", Tag = "AutomaticDirector" });
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Sinematik IDE", Tag = "CinematicIDE" });
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Klasik IDE", Tag = "ClassicIDE" });
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Minimal Kod", Tag = "MinimalCode" });
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Hikâye Modu", Tag = "StoryMode" });
+            codeFlowExpPicker.Items.Add(new ComboBoxItem { Content = "Deneyim: Klasik Code Flow", Tag = "ClassicCodeFlow" });
+            SelectTag(codeFlowExpPicker, lighting.CodeFlowExperience);
+            codeFlowExpPicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowExpPicker.SelectedItem != null) { lighting.CodeFlowExperience = (string)((ComboBoxItem)codeFlowExpPicker.SelectedItem).Tag; Raise(LightingChanged); } };
+            cfPrimaryWrap.Children.Add(codeFlowExpPicker);
+
+            codeFlowThemePicker.Width = 165; codeFlowThemePicker.Margin = new Thickness(0, 0, 6, 4);
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Albüme Uyumlu", Tag = "AlbumAdaptive" });
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Midnight", Tag = "Midnight" });
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Obsidian", Tag = "Obsidian" });
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Neon Circuit", Tag = "NeonCircuit" });
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Cherry Byte", Tag = "CherryByte" });
+            codeFlowThemePicker.Items.Add(new ComboBoxItem { Content = "Tema: Nordic", Tag = "Nordic" });
+            SelectTag(codeFlowThemePicker, lighting.CodeFlowTheme);
+            codeFlowThemePicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowThemePicker.SelectedItem != null) { lighting.CodeFlowTheme = (string)((ComboBoxItem)codeFlowThemePicker.SelectedItem).Tag; Raise(LightingChanged); } };
+            cfPrimaryWrap.Children.Add(codeFlowThemePicker);
+
+            codeFlowLangPicker.Width = 155; codeFlowLangPicker.Margin = new Thickness(0, 0, 6, 4);
+            codeFlowLangPicker.Items.Add(new ComboBoxItem { Content = "Dil: Otomatik", Tag = "Automatic" });
+            codeFlowLangPicker.Items.Add(new ComboBoxItem { Content = "Dil: JavaScript", Tag = "JavaScript" });
+            codeFlowLangPicker.Items.Add(new ComboBoxItem { Content = "Dil: TypeScript", Tag = "TypeScript" });
+            codeFlowLangPicker.Items.Add(new ComboBoxItem { Content = "Dil: Python", Tag = "Python" });
+            SelectTag(codeFlowLangPicker, lighting.CodeFlowLanguage);
+            codeFlowLangPicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowLangPicker.SelectedItem != null) { lighting.CodeFlowLanguage = (string)((ComboBoxItem)codeFlowLangPicker.SelectedItem).Tag; Raise(LightingChanged); } };
+            cfPrimaryWrap.Children.Add(codeFlowLangPicker);
+
+            codeFlowTypingPicker.Width = 165; codeFlowTypingPicker.Margin = new Thickness(0, 0, 6, 4);
+            codeFlowTypingPicker.Items.Add(new ComboBoxItem { Content = "Yazım: Harf Harf", Tag = "CharacterByCharacter" });
+            codeFlowTypingPicker.Items.Add(new ComboBoxItem { Content = "Yazım: Kelime Patlaması", Tag = "WordBurst" });
+            codeFlowTypingPicker.Items.Add(new ComboBoxItem { Content = "Yazım: Uyarlanabilir", Tag = "Adaptive" });
+            SelectTag(codeFlowTypingPicker, lighting.CodeFlowTypingStyle);
+            codeFlowTypingPicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowTypingPicker.SelectedItem != null) { lighting.CodeFlowTypingStyle = (string)((ComboBoxItem)codeFlowTypingPicker.SelectedItem).Tag; Raise(LightingChanged); } };
+            cfPrimaryWrap.Children.Add(codeFlowTypingPicker);
+            advancedLyricsPanel.Children.Add(cfPrimaryWrap);
+
+            cfAdvToggle.HorizontalAlignment = HorizontalAlignment.Left;
+            cfAdvToggle.Padding = new Thickness(10, 5, 10, 5);
+            cfAdvToggle.Click += delegate
+            {
+                bool open = cfAdvPanel.Visibility != Visibility.Visible;
+                cfAdvPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                cfAdvToggle.Content = open ? "Gelişmiş Code Flow Ayarları ▴" : "Gelişmiş Code Flow Ayarları ▾";
+            };
+            advancedLyricsPanel.Children.Add(cfAdvToggle);
+
+            codeFlowCursorPicker.Width = 160; codeFlowCursorPicker.Margin = new Thickness(0, 2, 6, 4);
+            codeFlowCursorPicker.Items.Add(new ComboBoxItem { Content = "İmleç: Blok", Tag = "Block" });
+            codeFlowCursorPicker.Items.Add(new ComboBoxItem { Content = "İmleç: Çubuk", Tag = "Bar" });
+            codeFlowCursorPicker.Items.Add(new ComboBoxItem { Content = "İmleç: Alt Çizgi", Tag = "Underline" });
+            SelectTag(codeFlowCursorPicker, lighting.CodeFlowCursorStyle);
+            codeFlowCursorPicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowCursorPicker.SelectedItem != null) { lighting.CodeFlowCursorStyle = (string)((ComboBoxItem)codeFlowCursorPicker.SelectedItem).Tag; Raise(LightingChanged); } };
+
+            codeFlowCursorThemePicker.Width = 165; codeFlowCursorThemePicker.Margin = new Thickness(0, 2, 6, 4);
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Gül Pembe", Tag = "RosePink" });
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Albüm Uyumlu", Tag = "AlbumAdaptive" });
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Cyan", Tag = "Cyan" });
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Beyaz", Tag = "White" });
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Amber", Tag = "Amber" });
+            codeFlowCursorThemePicker.Items.Add(new ComboBoxItem { Content = "İmleç Rengi: Özel", Tag = "Custom" });
+            SelectTag(codeFlowCursorThemePicker, lighting.CodeFlowCursorTheme);
+            codeFlowCursorThemePicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowCursorThemePicker.SelectedItem != null) { lighting.CodeFlowCursorTheme = (string)((ComboBoxItem)codeFlowCursorThemePicker.SelectedItem).Tag; Raise(LightingChanged); } };
+
+            codeFlowFreqPicker.Width = 160; codeFlowFreqPicker.Margin = new Thickness(0, 2, 6, 4);
+            codeFlowFreqPicker.Items.Add(new ComboBoxItem { Content = "Hikâye Sıklığı: Düşük", Tag = "Low" });
+            codeFlowFreqPicker.Items.Add(new ComboBoxItem { Content = "Hikâye Sıklığı: Dengeli", Tag = "Balanced" });
+            codeFlowFreqPicker.Items.Add(new ComboBoxItem { Content = "Hikâye Sıklığı: Yüksek", Tag = "High" });
+            SelectTag(codeFlowFreqPicker, lighting.CodeFlowStoryFrequency);
+            codeFlowFreqPicker.SelectionChanged += delegate { if (!refreshingUi && codeFlowFreqPicker.SelectedItem != null) { lighting.CodeFlowStoryFrequency = (string)((ComboBoxItem)codeFlowFreqPicker.SelectedItem).Tag; Raise(LightingChanged); } };
+
+            var cfDropRow = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+            cfDropRow.Children.Add(codeFlowCursorPicker);
+            cfDropRow.Children.Add(codeFlowCursorThemePicker);
+            cfDropRow.Children.Add(codeFlowFreqPicker);
+            cfAdvPanel.Children.Add(cfDropRow);
+
+            cfWidthSlider = AddLightSlider(cfAdvPanel, "Editör genişliği", 50, 96, lighting.CodeFlowEditorWidthPercent, "%", v => { lighting.CodeFlowEditorWidthPercent = v; });
+            cfCamStrSlider = AddLightSlider(cfAdvPanel, "Kamera gücü", 0, 100, lighting.CodeFlowCameraStrength, "%", v => { lighting.CodeFlowCameraStrength = v; });
+            cfZoomSlider = AddLightSlider(cfAdvPanel, "Yakınlaştırma (Zoom)", 0, 100, lighting.CodeFlowZoomIntensity, "%", v => { lighting.CodeFlowZoomIntensity = v; });
+            cfGlowSlider = AddLightSlider(cfAdvPanel, "İmleç parıltısı", 0, 100, lighting.CodeFlowCursorGlow, "%", v => { lighting.CodeFlowCursorGlow = v; });
+
+            AddCheck(cfAdvPanel, cfCameraCheck, "Sinematik kamera takibi", lighting.CodeFlowCameraEnabled);
+            cfCameraCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowCameraEnabled = cfCameraCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfTabsCheck, "Dosya sekmelerini göster", lighting.CodeFlowShowTabs);
+            cfTabsCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowTabs = cfTabsCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfBreadCheck, "Breadcrumb yolunu göster", lighting.CodeFlowShowBreadcrumbs);
+            cfBreadCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowBreadcrumbs = cfBreadCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfNumsCheck, "Satır numaralarını göster", lighting.CodeFlowShowLineNumbers);
+            cfNumsCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowLineNumbers = cfNumsCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfIndentCheck, "Girinti kılavuz çizgileri", lighting.CodeFlowShowIndentGuides);
+            cfIndentCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowIndentGuides = cfIndentCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfAlbumCardCheck, "Albüm kapağı kartını göster", lighting.CodeFlowShowAlbumCard);
+            cfAlbumCardCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowAlbumCard = cfAlbumCardCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfOrigLyricCheck, "Alt şeritte orijinal sözü göster", lighting.CodeFlowShowOriginalLyrics);
+            cfOrigLyricCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowShowOriginalLyrics = cfOrigLyricCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfGhostCheck, "Ghost text (soluk önizleme)", lighting.CodeFlowGhostText);
+            cfGhostCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowGhostText = cfGhostCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfAutoCheck, "Autocomplete açılır listesi", lighting.CodeFlowAutocomplete);
+            cfAutoCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowAutocomplete = cfAutoCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfBracketCheck, "Otomatik parantez kapatma", lighting.CodeFlowAutoCloseBrackets);
+            cfBracketCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowAutoCloseBrackets = cfBracketCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfSearchCheck, "Arama paneli olayları", lighting.CodeFlowSearchOverlays);
+            cfSearchCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowSearchOverlays = cfSearchCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfDiagCheck, "Satır içi diagnostic vurguları", lighting.CodeFlowDiagnosticsWidgets);
+            cfDiagCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowDiagnosticsWidgets = cfDiagCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfTermCheck, "Terminal durum akışı", lighting.CodeFlowTerminalEvents);
+            cfTermCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowTerminalEvents = cfTermCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfChorusCheck, "Nakarat ve tekrar zekâsı", lighting.CodeFlowChorusIntelligence);
+            cfChorusCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowChorusIntelligence = cfChorusCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfContrastCheck, "Yüksek kontrast teması", lighting.CodeFlowHighContrast);
+            cfContrastCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowHighContrast = cfContrastCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfRedGlowCheck, "Azaltılmış imleç parıltısı", lighting.CodeFlowReducedGlow);
+            cfRedGlowCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowReducedGlow = cfRedGlowCheck.IsChecked == true; Raise(LightingChanged); } };
+            AddCheck(cfAdvPanel, cfNoFlashCheck, "Yanıp sönme efektlerini devre dışı bırak", lighting.CodeFlowDisableFlashing);
+            cfNoFlashCheck.Click += delegate { if (!refreshingUi) { lighting.CodeFlowDisableFlashing = cfNoFlashCheck.IsChecked == true; Raise(LightingChanged); } };
+            advancedLyricsPanel.Children.Add(cfAdvPanel);
+
+            codeFlowStoryModePicker.Width = 220;
+            codeFlowStoryModePicker.Margin = new Thickness(0, 2, 0, 4);
+            codeFlowStoryModePicker.Items.Add(new ComboBoxItem { Content = "Code Flow Story: Otomatik (Automatic)", Tag = "Automatic" });
+            codeFlowStoryModePicker.Items.Add(new ComboBoxItem { Content = "Code Flow Story: Özel JSON (Custom)", Tag = "Custom" });
+            SelectTag(codeFlowStoryModePicker, lighting.CodeFlowStoryMode);
+            codeFlowStoryModePicker.SelectionChanged += delegate
+            {
+                if (refreshingUi || codeFlowStoryModePicker.SelectedItem == null) return;
+                lighting.CodeFlowStoryMode = (string)((ComboBoxItem)codeFlowStoryModePicker.SelectedItem).Tag;
+                Raise(StoryModeChanged);
+                Raise(LightingChanged);
+            };
+            advancedLyricsPanel.Children.Add(codeFlowStoryModePicker);
+
+            var storyRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            AddButton(storyRow, new Button(), "Hikaye İçe Aktar…", delegate { Raise(ImportStoryRequested); });
+            AddButton(storyRow, new Button(), "Hikayeyi Kaldır", delegate { Raise(RemoveStoryRequested); });
+            AddButton(storyRow, new Button(), "Önizle", delegate { Raise(PreviewStoryRequested); });
+            advancedLyricsPanel.Children.Add(storyRow);
+
+            messengerLayoutPicker.Width = 220;
+            messengerLayoutPicker.Margin = new Thickness(0, 4, 0, 6);
+            messengerLayoutPicker.Items.Add(new ComboBoxItem { Content = "Messenger Düzen: Otomatik", Tag = "Auto" });
+            messengerLayoutPicker.Items.Add(new ComboBoxItem { Content = "Messenger Düzen: Sola Yaslı", Tag = "Left" });
+            messengerLayoutPicker.Items.Add(new ComboBoxItem { Content = "Messenger Düzen: Diyalog", Tag = "Dialogue" });
+            messengerLayoutPicker.Items.Add(new ComboBoxItem { Content = "Messenger Düzen: Ortalı", Tag = "Centered" });
+            SelectTag(messengerLayoutPicker, lighting.MessengerLayout);
+            messengerLayoutPicker.SelectionChanged += delegate
+            {
+                if (refreshingUi || messengerLayoutPicker.SelectedItem == null) return;
+                lighting.MessengerLayout = (string)((ComboBoxItem)messengerLayoutPicker.SelectedItem).Tag;
+                Raise(LightingChanged);
+            };
+            advancedLyricsPanel.Children.Add(messengerLayoutPicker);
+
             resetLyricsBtn.Click += delegate
             {
                 lighting.ResetLyricsToDefaults();
@@ -2542,6 +2905,7 @@ namespace Ahenk.UI.Windows
             var import = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             wordOptionsRoot.Children.Add(import);
             AddButton(import, new Button(), "LRC dosyası seç", delegate { Raise(ImportLyricsRequested); });
+            AddButton(import, new Button(), "Otomatik eşleşmeye dön", delegate { Raise(ResetToAutoMatchRequested); });
             AddButton(import, retrySaveManualButton, "Tekrar kaydet", delegate { Raise(RetrySaveManualLyricsRequested); });
             retrySaveManualButton.Visibility = Visibility.Collapsed;
 
@@ -2551,6 +2915,7 @@ namespace Ahenk.UI.Windows
             lyricsDiagnostics.ReSearchRequested += delegate { Raise(ReSearchLyricsRequested); };
             lyricsDiagnostics.ImportManualRequested += delegate { Raise(ImportLyricsRequested); };
             lyricsDiagnostics.RetrySaveManualRequested += delegate { Raise(RetrySaveManualLyricsRequested); };
+            lyricsDiagnostics.ResetToAutoMatchRequested += delegate { Raise(ResetToAutoMatchRequested); };
             lyricsDiagnostics.AlternativeSelected += alt => { if (AlternativeMatchSelected != null) AlternativeMatchSelected(alt); };
             wordOptionsRoot.Children.Add(lyricsDiagnostics);
 
@@ -2906,9 +3271,31 @@ namespace Ahenk.UI.Windows
             tapButton.Content = armed ? "Satır başladı" : "Üç dokunuşla ayarla";
         }
 
+        WrapPanel trackOffsetPanel;
+        readonly TextBlock trackCalStatusText = new TextBlock { FontSize = 11.5, Foreground = Ink("#F5BE69"), Margin = new Thickness(0, 2, 0, 4), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        internal bool AreStudioTrackCalibrationControlsEnabledForTest { get { return trackOffsetPanel != null && trackOffsetPanel.IsEnabled; } }
+        internal string StudioTrackCalibrationStatusForTest { get { return trackCalStatusText.Text; } }
+
+        public void SetTrackCalibrationAvailability(bool enabled, string disabledReason)
+        {
+            if (trackOffsetPanel != null) trackOffsetPanel.IsEnabled = enabled;
+            tapButton.IsEnabled = enabled;
+            if (!enabled)
+            {
+                trackCalStatusText.Text = string.IsNullOrWhiteSpace(disabledReason) ? "Senkronizasyon için zamanlı sözler gerekli." : disabledReason;
+                trackCalStatusText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                trackCalStatusText.Text = "";
+                trackCalStatusText.Visibility = Visibility.Collapsed;
+            }
+        }
+
         void AddTimingControls(StackPanel words)
         {
             words.Children.Add(Label("Bu şarkıya özel senkronizasyon", 14, "#F2E8DF"));
+            words.Children.Add(trackCalStatusText);
             var taps = new WrapPanel { Margin = new Thickness(0, 6, 0, 4) };
             words.Children.Add(taps);
             AddButton(taps, tapButton, "Üç dokunuşla ayarla", delegate { Raise(TimingTap); });
@@ -2916,6 +3303,7 @@ namespace Ahenk.UI.Windows
             tapHint.TextWrapping = TextWrapping.Wrap;
             words.Children.Add(tapHint);
             var trackRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
+            trackOffsetPanel = trackRow;
             words.Children.Add(trackRow);
             AddButton(trackRow, new Button(), "−50 ms", delegate { if (OffsetChangeRequested != null) OffsetChangeRequested(-50); });
             AddButton(trackRow, new Button(), "−10 ms", delegate { if (OffsetChangeRequested != null) OffsetChangeRequested(-10); });
@@ -2934,6 +3322,15 @@ namespace Ahenk.UI.Windows
             AddButton(globalRow, new Button(), "+50 ms", delegate { if (GlobalOffsetChangeRequested != null) GlobalOffsetChangeRequested(50); });
             AddButton(globalRow, new Button(), "+250 ms", delegate { if (GlobalOffsetChangeRequested != null) GlobalOffsetChangeRequested(250); });
             AddButton(globalRow, new Button(), "Sıfırla", delegate { Raise(GlobalOffsetResetRequested); });
+
+            words.Children.Add(Label("Ses cihazı gecikme telafisi", 14, "#F2E8DF"));
+            var deviceRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
+            words.Children.Add(deviceRow);
+            AddButton(deviceRow, new Button(), "−50 ms", delegate { if (DeviceOffsetChangeRequested != null) DeviceOffsetChangeRequested(-50); });
+            AddButton(deviceRow, new Button(), "−10 ms", delegate { if (DeviceOffsetChangeRequested != null) DeviceOffsetChangeRequested(-10); });
+            AddButton(deviceRow, new Button(), "+10 ms", delegate { if (DeviceOffsetChangeRequested != null) DeviceOffsetChangeRequested(10); });
+            AddButton(deviceRow, new Button(), "+50 ms", delegate { if (DeviceOffsetChangeRequested != null) DeviceOffsetChangeRequested(50); });
+            AddButton(deviceRow, new Button(), "Sıfırla", delegate { Raise(DeviceOffsetResetRequested); });
 
             adjustment.Margin = new Thickness(0, 2, 0, 8);
             adjustment.TextWrapping = TextWrapping.Wrap;
@@ -3016,16 +3413,20 @@ namespace Ahenk.UI.Windows
 
         void HighlightModeGroup(List<Button> buttons, string activeTag)
         {
-            var activeBg = Ink("#654938");
-            var idleBg = Ink("#2B2A34");
+            var activeBg = Ink("#1E4643");
+            var idleBg = Ink("#191F2B");
             for (int i = 0; i < buttons.Count; i++)
-                buttons[i].Background = string.Equals((string)buttons[i].Tag, activeTag, StringComparison.OrdinalIgnoreCase) ? activeBg : idleBg;
+            {
+                bool selected = string.Equals((string)buttons[i].Tag, activeTag, StringComparison.OrdinalIgnoreCase);
+                buttons[i].Background = selected ? activeBg : idleBg;
+                buttons[i].BorderBrush = selected ? Ink("#67CDB7") : Ink("#303846");
+            }
         }
 
         void HighlightIntGroup(List<Button> buttons, int activeTag)
         {
-            var activeBg = Ink("#654938");
-            var idleBg = Ink("#2B2A34");
+            var activeBg = Ink("#1E4643");
+            var idleBg = Ink("#191F2B");
             for (int i = 0; i < buttons.Count; i++)
                 buttons[i].Background = (int)buttons[i].Tag == activeTag ? activeBg : idleBg;
         }

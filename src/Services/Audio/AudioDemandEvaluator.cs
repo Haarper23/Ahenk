@@ -16,6 +16,13 @@ namespace Ahenk.Services.Audio
             return true;
         }
 
+        static bool NeedsGlobalAudio(LightSettings settings)
+        {
+            // The director needs a live frame before it can choose a reactive effect.
+            return LightSettings.NormalizeDirectorMode(settings.LightingDirectorMode) != "Manual"
+                || ModeRequiresAudio(settings.ResolveEffectiveLightingMode(), settings.AmbientAudioReactive);
+        }
+
         public static bool ResolveEffectiveAudioDemand(
             LightSettings settings,
             bool playbackActive,
@@ -50,7 +57,7 @@ namespace Ahenk.Services.Audio
                 || lightingPreviewVisible
                 || theaterOpen;
 
-            if (globalVisibleConsumer && ModeRequiresAudio(settings.ResolveEffectiveLightingMode(), settings.AmbientAudioReactive))
+            if (globalVisibleConsumer && NeedsGlobalAudio(settings))
                 return true;
 
             if (settings.PerMonitorProfilesEnabled)
@@ -80,11 +87,12 @@ namespace Ahenk.Services.Audio
         static bool ProfileRequiresAudio(MonitorLightProfile prof, LightSettings global)
         {
             if (prof == null)
-                return ModeRequiresAudio(global.ResolveEffectiveLightingMode(), global.AmbientAudioReactive);
+                return NeedsGlobalAudio(global);
 
             if (!prof.Enabled)
                 return false;
 
+            if (prof.UseGlobalSettings) return NeedsGlobalAudio(global);
             string effectiveMode = global.ResolveEffectiveLightingMode(prof);
             return ModeRequiresAudio(effectiveMode, global.AmbientAudioReactive);
         }

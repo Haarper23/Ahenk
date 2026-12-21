@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -70,11 +71,29 @@ namespace Ahenk.UI.Controls
         readonly double[] lutIntensity = new double[PerimeterLutSize];
         readonly double[] lutThickness = new double[PerimeterLutSize];
         readonly double[] lutGlowRadius = new double[PerimeterLutSize];
+        readonly double[] lutInvGlowRadius = new double[PerimeterLutSize];
         readonly double[] lutGlowIntensity = new double[PerimeterLutSize];
         readonly double[] lutSoftness = new double[PerimeterLutSize];
         readonly double[] lutRLin = new double[PerimeterLutSize];
         readonly double[] lutGLin = new double[PerimeterLutSize];
         readonly double[] lutBLin = new double[PerimeterLutSize];
+        internal bool DisableParallelOptimizationForTest;
+
+        const int LinearSrgbLutSize = 1024;
+        static readonly byte[] LinearToSrgbLut = BuildLinearToSrgbLut();
+        static byte[] BuildLinearToSrgbLut()
+        {
+            var lut = new byte[LinearSrgbLutSize + 1];
+            for (int i = 0; i <= LinearSrgbLutSize; i++)
+                lut[i] = ColorScience.LinearToSrgbByte((double)i / LinearSrgbLutSize);
+            return lut;
+        }
+        static byte FastLinearToSrgbByte(double lin)
+        {
+            if (lin <= 0.0) return 0;
+            if (lin >= 1.0) return 255;
+            return LinearToSrgbLut[(int)(lin * LinearSrgbLutSize + 0.5)];
+        }
 
         readonly StripSurface[] glowStrips = new StripSurface[4];
         readonly StripSurface[] coreStrips = new StripSurface[4];
@@ -403,7 +422,7 @@ namespace Ahenk.UI.Controls
 
             // Only subsample diffuse light along a long edge, never across the falloff or the core.
             double along = !isCore && edgeViewport != null && edgeViewport.SharedLightSize.Width > 0
-                && edgeViewport.AssignedRole == "Panorama" && Math.Max(rw,rh) >= 800 ? .45 : 1;
+                && edgeViewport.SharedContour && Math.Max(rw,rh) >= 800 ? .45 : 1;
             int bw = Math.Max(2, (int)Math.Ceiling(rw * pxPerDip * (edgeKind == 1 || edgeKind == 2 ? along : 1)));
             int bh = Math.Max(2, (int)Math.Ceiling(rh * pxPerDip * (edgeKind == 3 || edgeKind == 4 ? along : 1)));
 
@@ -423,7 +442,7 @@ namespace Ahenk.UI.Controls
             double sx = rw / bw;
             double sy = rh / bh;
             double offsetX = 0, offsetY = 0, contourW = fullW, contourH = fullH;
-            if (edgeViewport != null && edgeViewport.AssignedRole == "Panorama" &&
+            if (edgeViewport != null && edgeViewport.SharedContour &&
                 edgeViewport.SharedLightSize.Width > 0 && edgeViewport.SharedLightSize.Height > 0)
             {
                 Rect tile = edgeViewport.ViewportRect;
@@ -514,6 +533,7 @@ namespace Ahenk.UI.Controls
                 lutThickness[i] = thick;
                 maxLocalThickness = Math.Max(maxLocalThickness, thick);
                 lutGlowRadius[i] = glowRad;
+                lutInvGlowRadius[i] = 1.0 / Math.Max(0.25, glowRad);
                 lutGlowIntensity[i] = gInt;
                 lutSoftness[i] = soft;
                 lutRLin[i] = ColorScience.SrgbByteToLinear(c.R);
@@ -572,11 +592,11 @@ namespace Ahenk.UI.Controls
                 double outerCoeff = 0.36 * outerGlow;
                 double bleedCoeff = 0.13 * ambientBleed;
 
-                for (int sIdx = 0; sIdx < activeGlowStripCount; sIdx++)
+                Action<int> computeGlowStrip = sIdx =>
                 {
                     var strip = glowStrips[sIdx];
                     if (!strip.Visible || !IsStripEdgeEnabled(strip.EdgeKind) || strip.Pixels.Length == 0)
-                        continue;
+                        return;
 
                     var pixels = strip.Pixels;
                     var buf = strip.Buffer;
@@ -585,7 +605,11 @@ namespace Ahenk.UI.Controls
                     for (int i = 0; i < len; i++)
                     {
                         StripPixel bp = pixels[i];
-                        double edgeMask = bp.TopW * edgeTopMask + bp.BotW * edgeBotMask + bp.LeftW * edgeLeftMask + bp.RightW * edgeRightMask;
+                        double horizWeight = bp.TopW * edgeTopMask + bp.BotW * edgeBotMask;
+                        double vertWeight = bp.LeftW * edgeLeftMask + bp.RightW * edgeRightMask;
+                        double cornerOverlap = horizWeight * vertWeight;
+                        double cornerAtten = cornerOverlap > 0.0005 ? Math.Max(0.84, 1.0 - 0.22 * Math.Min(1.0, cornerOverlap * 4.0)) : 1.0;
+                        double edgeMask = (horizWeight + vertWeight) * cornerAtten;
                         int off = bp.ByteOffset;
 
                         if (edgeMask <= 0.002)
@@ -594,8 +618,11 @@ namespace Ahenk.UI.Controls
                             continue;
                         }
 
-                        double lInt, lThick, lGlowRad, lGlowInt, rLin, gLin, bLin;
-                        SampleLutContinuous(bp.LutPos, out lInt, out lThick, out lGlowRad, out lGlowInt, out rLin, out gLin, out bLin);
+                        int i0 = ((int)bp.LutPos) & PerimeterLutMask;
+                        int i1 = (i0 + 1) & PerimeterLutMask;
+                        double frac = bp.LutPos - (int)bp.LutPos;
+                        double lInt = lutIntensity[i0] + (lutIntensity[i1] - lutIntensity[i0]) * frac;
+                        double lGlowInt = lutGlowIntensity[i0] + (lutGlowIntensity[i1] - lutGlowIntensity[i0]) * frac;
 
                         double localAlpha = globalGlowScale * lInt * lGlowInt * edgeMask;
                         if (localAlpha <= 0.002)
@@ -604,23 +631,24 @@ namespace Ahenk.UI.Controls
                             continue;
                         }
 
+                        double invRad = lutInvGlowRadius[i0] + (lutInvGlowRadius[i1] - lutInvGlowRadius[i0]) * frac;
                         double d = Math.Max(0, bp.GlowDistPx - coreOffset);
-                        double invRad = 1.0 / Math.Max(0.25, lGlowRad);
 
                         double reachNorm = bp.GlowDistPx * invReach;
                         double win = 1.0;
                         if (reachNorm >= 1.0) win = 0.0;
                         else if (reachNorm > 0.55)
                         {
-                            double u = (reachNorm - 0.55) / 0.45;
+                            double u = (reachNorm - 0.55) * 2.2222222222222223;
                             double c = 1.0 - u;
                             win = c * c * (3.0 - 2.0 * c);
                         }
 
-                        double inner = hasInner ? (innerCoeff * FastExpNeg(d * invInner * invRad)) : 0.0;
-                        double dn = d * invDiff * invRad;
+                        double dInvRad = d * invRad;
+                        double inner = hasInner ? (innerCoeff * FastExpNeg(dInvRad * invInner)) : 0.0;
+                        double dn = dInvRad * invDiff;
                         double diffusion = hasOuter ? (outerCoeff * FastExpNeg(dn * (0.62 + 0.52 * dn))) : 0.0;
-                        double bleed = hasBleed ? (bleedCoeff * FastExpNeg(d * invBleed * invRad)) : 0.0;
+                        double bleed = hasBleed ? (bleedCoeff * FastExpNeg(dInvRad * invBleed)) : 0.0;
 
                         double alpha = (inner + diffusion + bleed) * localAlpha * win;
                         if (alpha > 0.92) alpha = 0.92;
@@ -630,9 +658,12 @@ namespace Ahenk.UI.Controls
                             continue;
                         }
 
-                        byte sr = ColorScience.LinearToSrgbByte(rLin);
-                        byte sg = ColorScience.LinearToSrgbByte(gLin);
-                        byte sb = ColorScience.LinearToSrgbByte(bLin);
+                        double rLin = lutRLin[i0] + (lutRLin[i1] - lutRLin[i0]) * frac;
+                        double gLin = lutGLin[i0] + (lutGLin[i1] - lutGLin[i0]) * frac;
+                        double bLin = lutBLin[i0] + (lutBLin[i1] - lutBLin[i0]) * frac;
+                        byte sr = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(rLin) : FastLinearToSrgbByte(rLin);
+                        byte sg = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(gLin) : FastLinearToSrgbByte(gLin);
+                        byte sb = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(bLin) : FastLinearToSrgbByte(bLin);
 
                         double dither = alpha < 0.28 ? (Bayer4x4[bp.DitherIdx] * 0.85) : 0.0;
                         byte aByte = (byte)Clamp255(alpha * 255.0 + dither + 0.5);
@@ -641,8 +672,18 @@ namespace Ahenk.UI.Controls
                         buf[off + 2] = (byte)Clamp255(sr * alpha + dither * 0.5 + 0.5);
                         buf[off + 3] = aByte;
                     }
+                };
 
-                    strip.Bitmap.WritePixels(new Int32Rect(0, 0, strip.BmpW, strip.BmpH), buf, strip.BmpW * 4, 0);
+                if (!DisableParallelOptimizationForTest && activeGlowStripCount > 1)
+                    Parallel.For(0, activeGlowStripCount, computeGlowStrip);
+                else
+                    for (int sIdx = 0; sIdx < activeGlowStripCount; sIdx++) computeGlowStrip(sIdx);
+
+                for (int sIdx = 0; sIdx < activeGlowStripCount; sIdx++)
+                {
+                    var strip = glowStrips[sIdx];
+                    if (strip.Visible && IsStripEdgeEnabled(strip.EdgeKind) && strip.Pixels.Length > 0)
+                        strip.Bitmap.WritePixels(new Int32Rect(0, 0, strip.BmpW, strip.BmpH), strip.Buffer, strip.BmpW * 4, 0);
                 }
             }
 
@@ -652,11 +693,11 @@ namespace Ahenk.UI.Controls
                 double outerLimit = Math.Max(.45, thickness * maxLocalThickness * (.58 + .42 * 1.35)) + aaSpan;
                 double globalCoreScale = Math.Max(0, Math.Min(1.35, intensity * coreIntensity * coreWeight));
 
-                for (int sIdx = 0; sIdx < activeCoreStripCount; sIdx++)
+                Action<int> computeCoreStrip = sIdx =>
                 {
                     var strip = coreStrips[sIdx];
                     if (!strip.Visible || !IsStripEdgeEnabled(strip.EdgeKind) || strip.Pixels.Length == 0)
-                        continue;
+                        return;
 
                     var pixels = strip.Pixels;
                     var buf = strip.Buffer;
@@ -665,7 +706,11 @@ namespace Ahenk.UI.Controls
                     for (int i = 0; i < len; i++)
                     {
                         StripPixel bp = pixels[i];
-                        double edgeMask = bp.TopW * edgeTopMask + bp.BotW * edgeBotMask + bp.LeftW * edgeLeftMask + bp.RightW * edgeRightMask;
+                        double horizWeight = bp.TopW * edgeTopMask + bp.BotW * edgeBotMask;
+                        double vertWeight = bp.LeftW * edgeLeftMask + bp.RightW * edgeRightMask;
+                        double cornerOverlap = horizWeight * vertWeight;
+                        double cornerAtten = cornerOverlap > 0.0005 ? Math.Max(0.84, 1.0 - 0.22 * Math.Min(1.0, cornerOverlap * 4.0)) : 1.0;
+                        double edgeMask = (horizWeight + vertWeight) * cornerAtten;
                         int off = bp.ByteOffset;
 
                         if (edgeMask <= 0.002 || bp.CoreDistPx > outerLimit)
@@ -695,7 +740,6 @@ namespace Ahenk.UI.Controls
                             innerCov = inv * inv * (3.0 - 2.0 * inv);
                         }
 
-                        // Subtle center core filament lift without harsh white clipping
                         double spineDist = Math.Abs(d - effThick * 0.42) / Math.Max(0.5, effThick * 0.55);
                         double coreBoost = 1.0 + 0.14 * Math.Max(0.0, 1.0 - spineDist * spineDist);
 
@@ -706,9 +750,10 @@ namespace Ahenk.UI.Controls
                             continue;
                         }
 
-                        byte sr = ColorScience.LinearToSrgbByte(Math.Min(1.0, rLin * (0.95 + 0.10 * innerCov)));
-                        byte sg = ColorScience.LinearToSrgbByte(Math.Min(1.0, gLin * (0.95 + 0.10 * innerCov)));
-                        byte sb = ColorScience.LinearToSrgbByte(Math.Min(1.0, bLin * (0.95 + 0.10 * innerCov)));
+                        double boostLin = 0.95 + 0.10 * innerCov;
+                        byte sr = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(Math.Min(1.0, rLin * boostLin)) : FastLinearToSrgbByte(rLin * boostLin);
+                        byte sg = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(Math.Min(1.0, gLin * boostLin)) : FastLinearToSrgbByte(gLin * boostLin);
+                        byte sb = DisableParallelOptimizationForTest ? ColorScience.LinearToSrgbByte(Math.Min(1.0, bLin * boostLin)) : FastLinearToSrgbByte(bLin * boostLin);
 
                         byte aByte = (byte)Clamp255(alpha * 255.0 + 0.5);
                         buf[off] = (byte)Clamp255(sb * alpha + 0.5);
@@ -716,8 +761,18 @@ namespace Ahenk.UI.Controls
                         buf[off + 2] = (byte)Clamp255(sr * alpha + 0.5);
                         buf[off + 3] = aByte;
                     }
+                };
 
-                    strip.Bitmap.WritePixels(new Int32Rect(0, 0, strip.BmpW, strip.BmpH), buf, strip.BmpW * 4, 0);
+                if (!DisableParallelOptimizationForTest && activeCoreStripCount > 1)
+                    Parallel.For(0, activeCoreStripCount, computeCoreStrip);
+                else
+                    for (int sIdx = 0; sIdx < activeCoreStripCount; sIdx++) computeCoreStrip(sIdx);
+
+                for (int sIdx = 0; sIdx < activeCoreStripCount; sIdx++)
+                {
+                    var strip = coreStrips[sIdx];
+                    if (strip.Visible && IsStripEdgeEnabled(strip.EdgeKind) && strip.Pixels.Length > 0)
+                        strip.Bitmap.WritePixels(new Int32Rect(0, 0, strip.BmpW, strip.BmpH), strip.Buffer, strip.BmpW * 4, 0);
                 }
             }
         }
@@ -777,7 +832,7 @@ namespace Ahenk.UI.Controls
             var haze = Rail(edge*2+1,n,horizontal);
             Rect tile = edgeViewport.ViewportRect;
             Size scene = edgeViewport.LightWorld;
-            if (scene.Width <= 0 || scene.Height <= 0 || edgeViewport.AssignedRole != "Panorama")
+            if (scene.Width <= 0 || scene.Height <= 0 || !edgeViewport.SharedContour)
             {
                 scene = new Size(w,h);
                 tile = new Rect(0,0,w,h);
@@ -802,7 +857,7 @@ namespace Ahenk.UI.Controls
                 weight += thick;
             }
             // Adjacent monitor rails must use the same thickness and falloff at a seam.
-            if (edgeViewport.AssignedRole == "Panorama" && activeSpatial.ActivePointCount > 0)
+            if (edgeViewport.SharedContour && activeSpatial.ActivePointCount > 0)
             {
                 radius = weight = 0;
                 for (int j = 0; j < activeSpatial.ActivePointCount; j++)

@@ -23,6 +23,9 @@ namespace Ahenk.Tests
     {
         public static void RunAll()
         {
+            RunMixedDisplayMatrix();
+            CheckAmbientDisplays(null);
+            CheckDualPerspective(null);
             RunSpotifyLyricsFixTests();
             var testLines = new List<Line> {
                 new Line { At = 2, Text = "Bir" }, new Line { At = 4, IsSilenceMarker = true },
@@ -335,6 +338,104 @@ namespace Ahenk.Tests
             }
         }
 
+        internal static void CheckAmbientDisplays(string folder)
+        {
+            var settings = new LightSettings();
+            Assert.That(settings.AmbientIdleMinutes == 0, "Ambient idle is opt-in");
+            settings.AmbientIdleMinutes = -4;
+            settings.AmbientBackdrop = "unsupported";
+            settings.SanitizeBounds();
+            Assert.That(settings.AmbientIdleMinutes == 0 && settings.AmbientBackdrop == "Aurora", "Ambient legacy defaults");
+            var lines = LrcParser.Parse("[00:00.00]Kıyıda bir ışık\n[00:02.00]Dalgalar usulca çekilir\n[00:04.00]<00:04.00>Gecenin <00:04.60>rengi <00:05.30>avuçlarımda\n[00:06.50]Bir ışık düşer kıyıya");
+            BitmapImage art = null;
+            if (File.Exists("Kiyida.jpg"))
+            {
+                var wallpaper = AmbientScene.LoadWallpaper(Path.GetFullPath("Kiyida.jpg"));
+                Assert.That(wallpaper != null && wallpaper.IsFrozen, "Ambient shares frozen wallpaper");
+                Assert.That(AmbientScene.LoadWallpaper("missing.jpg") == null, "Missing wallpaper safely falls back");
+                art = new BitmapImage(new Uri(Path.GetFullPath("Kiyida.jpg")));
+                art.Freeze();
+            }
+            var screens = Build3MonitorSetup(1, 1.25, 1.5);
+            var ids = new List<string>();
+            for (int count = 1; count <= 3; count++)
+            {
+                ids.Add(screens[count-1].DeviceId);
+                var topo = DisplayTopology.BuildLayout(screens.GetRange(0,count), ids, "Compact", "Center", 0, "HideBehindBezel", "OuterPerimeter");
+                int i = 0;
+                foreach (var vp in topo.ActiveViewports)
+                {
+                    var win = new PanoramaStageWindow(vp) { AmbientMode = true };
+                    try
+                    {
+                        settings.AmbientBackdrop = new [] { "Aurora", "Album", "Midnight" }[i];
+                        var root = (FrameworkElement)win.Content;
+                        int w = new[] { 1080, 540, 960 }[i], h = new[] { 608, 960, 400 }[i];
+                        win.SyncFrame(lines, LyricTimingKind.WordTimed, 4.89, .4, false, null, settings, art, "Kıyıda", "Ahenk", true, 1, LyricStyleId.Cinematic, null);
+                        root.Measure(new Size(w,h)); root.Arrange(new Rect(0,0,w,h)); root.UpdateLayout();
+                        var bmp = new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+                        bmp.Render(root);
+                        Assert.That(win.Host.ActiveStyle == LyricStyleId.Messenger && win.Host.LastDiagnostics.ActiveVisualLineIndex == 2,
+                            "Ambient local lyric clock " + count + "/" + i);
+                        Assert.Near(win.Host.ActualHeight, h*.55, 1.5, "Ambient local height " + count + "/" + i);
+                        if (folder != null && count == 3)
+                        {
+                            var encoder = new PngBitmapEncoder();
+                            encoder.Frames.Add(BitmapFrame.Create(bmp));
+                            using (var output = File.Create(Path.Combine(folder, settings.AmbientBackdrop + ".png"))) encoder.Save(output);
+                        }
+                        win.AmbientMode = false;
+                        win.SyncFrame(lines, LyricTimingKind.WordTimed, 4.89, .4, true, null, settings, art, "Kıyıda", "Ahenk", false, 2, LyricStyleId.Cinematic, null);
+                        Assert.That(win.Host.ActiveStyle != LyricStyleId.Messenger, "Ambient releases host on exit " + count + "/" + i);
+                    }
+                    finally { win.Close(); }
+                    i++;
+                }
+            }
+        }
+
+        static void RunMixedDisplayMatrix()
+        {
+            var screens = Build3MonitorSetup(1.5, 1.25, 1.0);
+            screens[0].PhysicalBounds = new Rect(0, 0, 3840, 2160);
+            screens[1].PhysicalBounds = new Rect(-1440, -400, 1440, 2560);
+            screens[1].IsPortrait = true;
+            screens[2].PhysicalBounds = new Rect(3840, 360, 2560, 1440);
+            foreach (var screen in screens)
+            {
+                Rect r = screen.PhysicalBounds;
+                double s = screen.DpiScale;
+                screen.LogicalBounds = new Rect(r.X / s, r.Y / s, r.Width / s, r.Height / s);
+            }
+            for (int count = 1; count <= 3; count++)
+            {
+                var ids = new List<string>();
+                for (int i = 0; i < count; i++) ids.Add(screens[i].DeviceId);
+                var active = screens.GetRange(0, count);
+                var compact = DisplayTopology.BuildLayout(active, ids, "Compact", "Center", 0, "HideBehindBezel", "OuterPerimeter");
+                string label = "8.5 mixed DPI x" + count;
+                Assert.That(compact.ActiveViewports.Count == count, label + " display count");
+                Assert.Near(compact.VirtualSceneSize.Width, count == 1 ? 2560 : count == 2 ? 3712 : 6272, .01, label + " DIP width");
+                Assert.Near(compact.VirtualSceneSize.Height, count == 1 ? 1440 : 2048, .01, label + " DIP height");
+                double cursor = 0;
+                foreach (var tile in compact.ActiveViewports)
+                {
+                    Assert.Near(tile.ViewportRect.Left, cursor, .01, label + " seamless " + tile.Display.DeviceId);
+                    Assert.Near(tile.ViewportRect.Height, tile.Display.LogicalBounds.Height, .01, label + " height " + tile.Display.DeviceId);
+                    cursor = tile.ViewportRect.Right;
+                }
+                var physical = DisplayTopology.BuildLayout(active, ids, "Physical", "Center", 0, "HideBehindBezel", "OuterPerimeter");
+                var first = physical.ActiveViewports[0];
+                Assert.That(first.ViewportRect.TopLeft == new Point(0, 0) && first.EdgeLeft, label + " translated origin");
+                if (count > 1)
+                    Assert.That(first.Display.IsPortrait && first.Right.Contains(.05) && !first.Right.Contains(.5)
+                        && !physical.ActiveViewports[1].EdgeLeft, label + " portrait seam");
+                if (count == 3)
+                    Assert.That(physical.ActiveViewports[1].Right.Contains(.95) && !physical.ActiveViewports[1].Right.Contains(.5)
+                        && !physical.ActiveViewports[2].EdgeLeft, label + " 1440p seam");
+            }
+        }
+
         static List<DisplayDescriptor> Build3MonitorSetup(double dpi1 = 1.0, double dpi2 = 1.0, double dpi3 = 1.0, double xOffset = 0, double yOffset = 0)
         {
             double p1 = xOffset * dpi1;
@@ -437,7 +538,92 @@ namespace Ahenk.Tests
             }
         }
 
-        internal static int LiveTriple()
+        internal static void CheckDualPerspective(string folder)
+        {
+            var monitors = Build3MonitorSetup(1,1.25,1.5);
+            var ids = new List<string> { "DISP1","DISP2","DISP3" };
+            var s = new LightSettings { MultiDisplayMode="DualPerspective", SurroundLightPattern="SilkRelay" };
+            var lines = LrcParser.Parse("[00:00.00]Kıyıda bir ışık\n[00:02.00]Gecenin rengi\n[00:04.00]<00:04.00>Rüzgâr <00:04.60>denize <00:05.20>dokunur\n[00:06.00]Yolumuz açık");
+            var source = new LightState { Primary=Colors.Turquoise, Secondary=Colors.MediumPurple, Tertiary=Colors.Coral };
+            source.Spatial.ResetUniform(1, Colors.White);
+            for(int count=1;count<=3;count++)
+            {
+                var topo = DisplayTopology.BuildLayout(monitors,ids.GetRange(0,count),"Compact","Center",0,"HideBehindBezel","AllScreens");
+                var views = topo.ActiveViewports;
+                s.DualRoles.Clear();
+                MultiDisplayCoordinator.AssignViewportRoles(topo,s);
+                string expected = count == 1 ? "KineticType" : count == 2 ? "KineticType,Editorial" : "AlbumCanvas,KineticType,Messenger";
+                Assert.That(string.Join(",",views.ConvertAll(v=>v.AssignedRole)) == expected,"Dual defaults x"+count);
+                var silk = MultiDisplayCoordinator.ComputePanoramaLight(source,topo.VirtualSceneSize,"SilkRelay",.7,false);
+                var later = MultiDisplayCoordinator.ComputePanoramaLight(source,topo.VirtualSceneSize,"SilkRelay",1.8,false);
+                Assert.That(silk.Spatial.Points[0].Color != later.Spatial.Points[0].Color &&
+                    ReferenceEquals(source, MultiDisplayCoordinator.ComputePanoramaLight(source,topo.VirtualSceneSize,"SilkRelay",1,true)), "Silk motion and reduced mode");
+                foreach(var v in views)
+                {
+                    Assert.That(v.SharedContour && v.LightWorld == topo.VirtualSceneSize, "Shared light coordinates "+v.Display.DeviceId);
+                    s.DualRoles[v.Display.DeviceId]="Relay";
+                }
+                MultiDisplayCoordinator.AssignViewportRoles(topo,s);
+                foreach(double time in new[]{ .5,2.3,4.6,6.3,2.3 })
+                {
+                    int owner = LrcParser.IndexAt(lines,time)%count;
+                    for(int j=0;j<count;j++)
+                        Assert.Near(DualPerspective.Opacity(views[j],lines,time,false), j==owner?1:0, .0001,"Dual owner after seek");
+                }
+                if(count>1)
+                {
+                    double old = DualPerspective.Opacity(views[0],lines,2.09,false);
+                    Assert.Near(old,.5,.001,"Outgoing half fade");
+                    Assert.That(DualPerspective.SampleTime(views[0],lines,2.09,false)<2 && DualPerspective.Opacity(views[1],lines,2.09,false)>.8,"Incoming lyric preserves timestamp");
+                    Assert.Near(DualPerspective.Opacity(views[0],lines,2.09,true),0,.001,"Reduced motion instantly transfers ownership");
+                }
+                if(count==3)
+                {
+                    s.DualRoles["DISP2"]="Clock";
+                    s.StudioRoles["DISP2"]="Minimal";
+                    var preset=s.SaveCurrentDisplayProfile("Dual");
+                    s.DualRoles.Clear();
+                    Assert.That(s.ApplyDisplayProfile(preset.Id) && s.DualRoles["DISP2"]=="Clock" && s.StudioRoles["DISP2"]=="Minimal","Distinct stored roles");
+                    MultiDisplayCoordinator.AssignViewportRoles(topo,s);
+                    Assert.That(views[2].RelayIndex==1 && views[0].RelayCount==2,"Skip fixed roles");
+                    var art = File.Exists("Kiyida.jpg") ? AmbientScene.LoadWallpaper(Path.GetFullPath("Kiyida.jpg")) : null;
+                    for(int j=0;j<count;j++)
+                    {
+                        var v = views[j];
+                        var win = new PanoramaStageWindow(v);
+                        try
+                        {
+                            int w=j==1?360:640,h=j==1?640:360;
+                            var root=(FrameworkElement)win.Content;
+                            foreach(var role in new[]{"Clock","Relay","Ambient",DualPerspective.DefaultRole(j,3)})
+                            {
+                                v.AssignedRole=role;
+                                win.ApplyViewport(v,topo.VirtualSceneSize);
+                                win.SyncFrame(lines,LyricTimingKind.WordTimed,4.89,.5,false,null,s,art,"Kıyıda","Ahenk",true,1,LyricStyleId.Cinematic,silk);
+                                root.Measure(new Size(w,h));root.Arrange(new Rect(0,0,w,h));root.UpdateLayout();
+                                var bmp=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+                                bmp.Render(root);
+                                Assert.That(role=="Ambient" ? win.Host.Visibility==Visibility.Collapsed :
+                                    win.Host.ActiveStyle.ToString()==(role=="Clock"?"Messenger":role=="Relay"?"KineticType":role),"Live role swap "+role);
+                                if(folder!=null && role==DualPerspective.DefaultRole(j,3))
+                                {
+                                    var enc=new PngBitmapEncoder();
+                                    enc.Frames.Add(BitmapFrame.Create(bmp));
+                                    using(var stream=File.Create(Path.Combine(folder,"Dual"+j+".png"))) enc.Save(stream);
+                                }
+                            }
+                        }
+                        finally { win.Close(); }
+                    }
+                }
+                s.MultiDisplayMode="Mirror";
+                MultiDisplayCoordinator.AssignViewportRoles(topo,s);
+                Assert.That(views.TrueForAll(v=>!v.SharedContour && v.AssignedRole=="Mirror"),"Exit dual clears light mapping");
+                s.MultiDisplayMode="DualPerspective";
+            }
+        }
+
+        internal static int LiveTriple(bool ambient = false, bool dual = false)
         {
             var screens = DisplayTopology.EnumerateLive();
             var ids = new List<string>();
@@ -455,13 +641,25 @@ namespace Ahenk.Tests
             var engine = new LightingEngine();
             var gate = new AdaptiveQualityController();
             var settings = new LightSettings { Mode = "Twin Comets", LyricStyle = "Constellation" };
-            var lines = LrcParser.Parse("[00:00.00]<00:00.00>Bir <00:00.60>ışık <00:01.30>yükselir\n[00:02.40]<00:02.40>Gece <00:03.00>boyunca");
+            List<Line> lines;
+            string pattern = dual ? "SilkRelay" : "MovingGradient";
+            if (dual)
+            {
+                settings.MultiDisplayMode = "DualPerspective";
+                settings.SurroundLightPattern = pattern;
+                foreach (var id in ids) settings.DualRoles[id] = "Relay";
+                MultiDisplayCoordinator.AssignViewportRoles(topology, settings);
+                lines = LrcParser.Parse("[00:00.00]<00:00.00>Bir <00:00.60>ışık\n[00:01.30]<00:01.30>geceye <00:02.00>düşer\n[00:02.70]<00:02.70>deniz <00:03.40>uyanır");
+            }
+            else
+                lines = LrcParser.Parse("[00:00.00]<00:00.00>Bir <00:00.60>ışık <00:01.30>yükselir\n[00:02.40]<00:02.40>Gece <00:03.00>boyunca");
             double last = 0, lastDraw = 0, cpu = 0;
             int segment = -1;
             var intervals = new List<double>();
             var passes = new int[3];
             int callbacks = 0;
             var shared = new LightState();
+            var surroundClock = new MultiDisplayCoordinator.SurroundClock();
             PanoramaClock liveClock = null;
             EventHandler render = null;
             render = delegate {
@@ -474,7 +672,11 @@ namespace Ahenk.Tests
                         intervals.Sort();
                         Console.WriteLine("Clock callbacks over 6 seconds: " + callbacks);
                         double elapsed = 0;
-                        foreach (double ms in intervals) elapsed += ms;
+                        int late = 0;
+                        foreach (double ms in intervals) { elapsed += ms; if (ms > 25) late++; }
+                        Console.WriteLine("Frame intervals n={0} p50={1:F2}ms p99={2:F2}ms max={3:F2}ms over25ms={4}",
+                            intervals.Count, intervals[intervals.Count / 2], intervals[(int)(intervals.Count * .99)],
+                            intervals[intervals.Count - 1], late);
                         Console.WriteLine("vector={0} tier={1} submissions/s={2:F2} p95={3:F2}ms rimCPU={4:F2}ms draws={5}/{6}/{7}",
                             windows[0].RimControl.UsedCompositor, RenderCapability.Tier >> 16,
                             1000 * intervals.Count / elapsed, intervals[(int)(intervals.Count*.95)], cpu/intervals.Count,
@@ -482,6 +684,7 @@ namespace Ahenk.Tests
                     }
                     if (part >= 2) { frame.Continue = false; return; }
                     segment = part;
+                    engine.Reset();
                     if (part == 1)
                     {
                         liveClock = PanoramaClock.Start(System.Windows.Threading.Dispatcher.CurrentDispatcher, delegate { render(null,EventArgs.Empty); });
@@ -504,7 +707,8 @@ namespace Ahenk.Tests
                 double t = now % 7;
                 var audio = new AudioFrame { Energy=.55, Bass=.45+.3*Math.Cos(t*10), Mid=.42, Treble=.36 };
                 var state = engine.Update(audio,settings,true,dt,t,null);
-                var light = MultiDisplayCoordinator.ComputePanoramaLight(state,topology.VirtualSceneSize,"MovingGradient",t,false,shared);
+                var phase = surroundClock.Advance(now, true, false, settings, audio, pattern);
+                var light = MultiDisplayCoordinator.ComputePanoramaLight(state,topology.VirtualSceneSize,pattern,phase,false,shared);
                 for(int i=0;i<3;i++)
                 {
                     windows[i].SyncFrame(lines,LyricTimingKind.WordTimed,t%4,.55,false,audio,settings,null,"Kıyıda","Ahenk",true,1,t < 3.5 ? LyricStyleId.Constellation : LyricStyleId.Cinematic,light);
@@ -514,7 +718,7 @@ namespace Ahenk.Tests
             {
                 foreach (var vp in topology.ActiveViewports)
                 {
-                    var win = new PanoramaStageWindow(vp);
+                    var win = new PanoramaStageWindow(vp) { AmbientMode = ambient };
                     windows.Add(win);
                     win.EscapePressed += delegate { frame.Continue = false; };
                     win.Show();
