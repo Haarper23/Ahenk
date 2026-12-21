@@ -33,7 +33,7 @@ namespace Ahenk.Tests
 
         static void TestVersion982()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.2", "P982.Version: AppVersionInfo is 10.0.0-rc.2");
+            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P982.Version: AppVersionInfo is 10.0.0-rc.3");
         }
 
         static void TestRealWorldLyricsMatchingCases()

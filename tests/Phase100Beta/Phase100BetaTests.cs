@@ -20,8 +20,8 @@ namespace Ahenk.Tests
     {
         public static void RunAll()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.2", "P100B.Version: 10.0.0-beta.1");
-            Assert.That(AppVersionInfo.PhaseTag == "Phase 10.0 RC2", "P100B.PhaseTag: Phase 10.0 Beta");
+            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P100B.Version: 10.0.0-beta.1");
+            Assert.That(AppVersionInfo.PhaseTag == "Phase 10.0 RC3", "P100B.PhaseTag: Phase 10.0 Beta");
             TestFullFolderReadOnlyCalibrationNeverLeaksToB();
             TestLyricsRevisionWorksWithoutListVersionReflection();
             TestTrayLyricsDisplaysTabsAndDynamicClamp();

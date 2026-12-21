@@ -36,7 +36,7 @@ namespace Ahenk.Tests
 
         static void TestVersionAndDesignTokens()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.2", "P98.Version: AppVersionInfo is 10.0.0-rc.2");
+            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P98.Version: AppVersionInfo is 10.0.0-rc.3");
             Assert.That(AhenkTokens.BgBase == Color.FromRgb(9, 11, 16), "P98.Tokens: BgBase is #090B10");
             Assert.That(AhenkTokens.SurfacePrimary == Color.FromRgb(16, 19, 26), "P98.Tokens: SurfacePrimary is #10131A");
             Assert.That(AhenkTokens.TextPrimary == Color.FromRgb(244, 246, 250), "P98.Tokens: TextPrimary is #F4F6FA");

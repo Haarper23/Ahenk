@@ -104,8 +104,8 @@ namespace Ahenk.Tests
         public static DataDrivenReportCollector RunAllAndCollect()
         {
             var col = new DataDrivenReportCollector();
-            col.RecordCheck("HF.VER.1", "technical", "Version is 10.0.0-rc.2", "10.0.0-rc.2", AppVersionInfo.Version, AppVersionInfo.Version == "10.0.0-rc.2");
-            col.RecordCheck("HF.VER.2", "technical", "PhaseTag is Phase 10.0 Beta 2 Final Hotfix", "Phase 10.0 RC2", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == "Phase 10.0 RC2");
+            col.RecordCheck("HF.VER.1", "technical", "Version is 10.0.0-rc.3", "10.0.0-rc.3", AppVersionInfo.Version, AppVersionInfo.Version == "10.0.0-rc.3");
+            col.RecordCheck("HF.VER.2", "technical", "PhaseTag is Phase 10.0 Beta 2 Final Hotfix", "Phase 10.0 RC3", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == "Phase 10.0 RC3");
 
             TestSourceFingerprintGuardAndDiskWriteFailure(col);
             TestPanoramaAndCrossPanelMonitorRoles20Cases(col);

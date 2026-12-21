@@ -59,8 +59,8 @@ namespace Ahenk.Tests
             AppDomain.CurrentDomain.UnhandledException += onUnhandled;
             try
             {
-                col.RecordCheck("RC2.VER.1", "technical", "Version is 10.0.0-rc.2", "10.0.0-rc.2", AppVersionInfo.Version, AppVersionInfo.Version == "10.0.0-rc.2");
-                col.RecordCheck("RC2.VER.2", "technical", "PhaseTag is Phase 10.0 RC2", "Phase 10.0 RC2", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == "Phase 10.0 RC2");
+                col.RecordCheck("RC2.VER.1", "technical", "Version is 10.0.0-rc.3", "10.0.0-rc.3", AppVersionInfo.Version, AppVersionInfo.Version == "10.0.0-rc.3");
+                col.RecordCheck("RC2.VER.2", "technical", "PhaseTag is Phase 10.0 RC3", "Phase 10.0 RC3", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == "Phase 10.0 RC3");
 
                 TestAll19StylesWordTimingAnd10MinDrift(col, run);
                 TestCodeFlowCharacterTimingAndRapSeek(col, run);
@@ -127,7 +127,7 @@ namespace Ahenk.Tests
             var allStyles = LyricFrameContext.AllStyleIds;
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC2 — All 19 Styles Word & Timeline Parity Matrix (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.0 RC3 — All 19 Styles Word & Timeline Parity Matrix (RunId: " + run.RunId + ")");
             sb.AppendLine();
             sb.AppendLine("| Style | Pre (0.2s) | W1-1ms (1.749s) | W1 (1.76s) | Next (4.6s) | Seek Back (2.5s) | 10-Min (597.5s) | Status |");
             sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---|");
@@ -238,7 +238,7 @@ namespace Ahenk.Tests
                 "c0<c1<c2<=c3 & paused constant", string.Format("{0}<{1}<{2}<={3} & pause={4}/{5}", chars[0], chars[1], chars[2], chars[3], paused1, paused2), monotonic);
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC2 — Code Flow Character Timing Validation (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.0 RC3 — Code Flow Character Timing Validation (RunId: " + run.RunId + ")");
             sb.AppendLine();
             sb.AppendLine("| Playback Time | Active Word | Visible Typed Chars | Status |");
             sb.AppendLine("|---:|---|---:|---|");
@@ -277,8 +277,40 @@ namespace Ahenk.Tests
                     bool match2 = lbl2.Contains("Otomatik") && lbl2.Contains("Ambient");
                     col.RecordCheck("RC2.ROLE.AUTO_TRAY_MATCHES_ENGINE", "roles", "Tray Auto labels match real Studio AssignedRole (AlbumCanvas / Mirror / Ambient)",
                         "Otomatik·Albüm / Otomatik·Aynala / Otomatik·Ambient", lbl0 + " / " + lbl1 + " / " + lbl2, match0 && match1 && match2);
+
+                    var relaySettings = new LightSettings
+                    {
+                        MultiDisplayMode = "DualPerspective",
+                        DualChoreographyMode = "WordJourney",
+                        SelectedDisplayIds = new List<string> { d1.DeviceId, d2.DeviceId, d3.DeviceId },
+                        TrayExpanded = true
+                    };
+                    tray.SyncState(new PlaybackSnapshot { Key = "t1", Title = "T", Artist = "A", IsPlaying = true }, relaySettings, all3);
+                    string relayLabel = tray.GetMonitorCardRoleLabelForTest(0);
+                    bool fullRelayLabel = relayLabel == "Otomatik · Satır Devri"
+                        && tray.MonitorCardRoleLabelWrapsWithoutTruncationForTest(0);
+                    col.RecordCheck("RC3.ROLE.AUTO_LABEL_NOT_TRUNCATED", "roles", "Long automatic role labels wrap without truncation",
+                        "Otomatik · Satır Devri, wrapped", relayLabel + ", wrapped=" + tray.MonitorCardRoleLabelWrapsWithoutTruncationForTest(0), fullRelayLabel);
                 }
                 finally { tray.Close(); }
+
+                var automatic = new LightSettings { MultiDisplayMode = "Studio", LyricStyle = "CodeFlow" };
+                coord.RebuildWithDisplays(all3, automatic);
+                bool isAuto;
+                string autoPrimary = MultiDisplayCoordinator.PreviewEffectiveRoleForDisplay(all3, automatic, d2.DeviceId, out isAuto);
+                string autoSide = MultiDisplayCoordinator.PreviewEffectiveRoleForDisplay(all3, automatic, d1.DeviceId, out isAuto);
+                bool matchesAutomaticPrimary = coord.CurrentTopology.ActiveViewports.Count == 1
+                    && coord.CurrentTopology.ActiveViewports[0].Display.DeviceId == d2.DeviceId
+                    && autoPrimary == coord.CurrentTopology.ActiveViewports[0].AssignedRole
+                    && autoSide == "Disabled";
+
+                automatic.PanoramaSelectionCleared = true;
+                coord.RebuildWithDisplays(all3, automatic);
+                string clearedRole = MultiDisplayCoordinator.PreviewEffectiveRoleForDisplay(all3, automatic, d2.DeviceId, out isAuto);
+                bool matchesClearedEmptySelection = coord.CurrentTopology.ActiveViewports.Count == 0 && clearedRole == "Disabled";
+                col.RecordCheck("RC3.ROLE.PREVIEW_SELECTION_SEMANTICS", "roles", "Role preview matches automatic-primary and explicitly cleared empty display selection",
+                    "Automatic: primary only; cleared: no viewports", "Automatic primary=" + autoPrimary + ", side=" + autoSide + "; cleared=" + clearedRole,
+                    matchesAutomaticPrimary && matchesClearedEmptySelection);
             }
         }
 
@@ -407,7 +439,7 @@ namespace Ahenk.Tests
                 "30/30 & heap<25MB & handles<100 & exc=0", string.Format("{0}/30 & heap={1}KB & handles={2} & exc={3}", lifecycleCyclesOk, run.SustainedHeapDeltaKb, run.SustainedHandleDelta, run.CapturedExceptionCount), ok);
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC2 — Stress & Memory Retention Report (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.0 RC3 — Stress & Memory Retention Report (RunId: " + run.RunId + ")");
             sb.AppendLine("> Accelerated matrix: 100 genuinely distinct artwork bitmaps, 100 tracks/styles/tray toggles, 30x disable/re-enable coordinator lifecycle. 15–30 minute real wall-clock soak: `NOT VERIFIED`.");
             sb.AppendLine();
             sb.AppendLine("| Checkpoint | Post-GC Managed Heap (KB) | Process Handles | Threads |");
@@ -422,7 +454,7 @@ namespace Ahenk.Tests
             run.LongRunMd = sb.ToString();
 
             run.DisabledLifecycleMd = string.Format(
-                "# Phase 10.0 RC2 — Disabled Renderer Lifecycle (RunId: {0})\r\n\r\n"
+                "# Phase 10.0 RC3 — Disabled Renderer Lifecycle (RunId: {0})\r\n\r\n"
                 + "- 30x `SetCanonicalMonitorRole(d3, Disabled)` -> `ActiveViewports=2` -> `SetCanonicalMonitorRole(d3, Ambient)` -> `ActiveViewports=3`: `{1}/30` (`{2}`)\r\n"
                 + "- Event Subscription Cleanup: `MultiDisplayCoordinator.SyncOpenWindowsWithTopology` unsubscribes `RimControl.RenderCpuMeasured`, `Host.RenderCpuMeasured`, and `EscapePressed` before closing disabled stage windows.\r\n",
                 run.RunId, lifecycleCyclesOk, lifecycleCyclesOk == 30 ? "PASS" : "FAIL");
@@ -443,8 +475,8 @@ namespace Ahenk.Tests
             {
                 col.RecordExplicitStatus("RC2.SPOT.LIVE." + (i + 1), "spotify",
                     "Live interactive Spotify playback & vocal sync: " + tracks[i],
-                    "Verified live vocal sync", "Spotify desktop not running (SPOTIFY_RUNNING=0); requires interactive user session",
-                    "NOT VERIFIED", "Live Spotify playback requires user-started Spotify desktop session & interactive permission");
+                    "Verified live vocal sync", "Offline suite does not inspect Spotify playback or capture vocals",
+                    "NOT VERIFIED", "Consult the separate live session report for track and timing observations");
             }
         }
     }

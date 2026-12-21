@@ -119,14 +119,10 @@ namespace Ahenk.Services.Displays
                     if (d != null && !IsDisplayDisabledByRole(d.DeviceId, s)) enabled.Add(d);
                 }
             }
-            var selIds = (s.SelectedDisplayIds != null && s.SelectedDisplayIds.Count > 0)
+            var selIds = s.PanoramaSelectionCleared
+                || (s.SelectedDisplayIds != null && s.SelectedDisplayIds.Count > 0)
                 ? s.SelectedDisplayIds
                 : null;
-            if (selIds == null && enabled.Count > 1)
-            {
-                selIds = new List<string>(enabled.Count);
-                for (int i = 0; i < enabled.Count; i++) selIds.Add(enabled[i].DeviceId);
-            }
             var topo = DisplayTopology.BuildLayout(enabled, selIds, s.PanoramaLayoutMode, s.PanoramaAlignment, s.PanoramaBezelPx, s.PanoramaBezelMode, s.SurroundBorderMode);
             AssignViewportRoles(topo, s);
             for (int i = 0; i < topo.ActiveViewports.Count; i++)

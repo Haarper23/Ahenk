@@ -757,6 +757,14 @@ namespace Ahenk.UI.Windows
             var tb = sp != null && sp.Children.Count >= 2 ? sp.Children[1] as TextBlock : null;
             return tb != null ? (tb.Text ?? "") : "";
         }
+        internal bool MonitorCardRoleLabelWrapsWithoutTruncationForTest(int idx)
+        {
+            if (idx < 0 || idx >= trayMonitorMapPanel.Children.Count) return false;
+            var btn = trayMonitorMapPanel.Children[idx] as Button;
+            var sp = btn != null ? btn.Content as StackPanel : null;
+            var tb = sp != null && sp.Children.Count >= 2 ? sp.Children[1] as TextBlock : null;
+            return tb != null && tb.TextWrapping == TextWrapping.Wrap && tb.TextTrimming == TextTrimming.None;
+        }
 
         void ApplyTrayColorCount(int count)
         {
@@ -1119,7 +1127,8 @@ namespace Ahenk.UI.Windows
                 {
                     Text = roleDisplay,
                     FontSize = 9.0,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
                     Foreground = AhenkDesignSystem.FrozenBrush(isDisabled ? AhenkTokens.TextMuted : AhenkTokens.DefaultAccent),
                     HorizontalAlignment = HorizontalAlignment.Center
                 };

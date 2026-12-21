@@ -1,5 +1,17 @@
 # AHENK görsel deneyim yol haritası
 
+## Windows 10.0 RC3 ve sonrası
+
+RC3 önceliği Spotify'da altı parçanın zamanlaması, otomatik ekran seçimi ve tek/çift ekranda 60 FPS hedefi. Yatay ve dikey ekranı birlikte ölç. Üç ekran desteğini koru. Stable kararı için canlı sonuçları benzetimden, satır zamanlamasını gerçek kelime zamanlamasından ayır.
+
+Stable sonrasında Windows ve macOS için önerilen sıra
+
+- **10.1 Album Cinema** — [Albüm](https://www.instagram.com/p/DgO71FkgpsG/) kapağına tıklayınca [tam ekran geçişi](https://www.instagram.com/p/DhBI2tjITcu/), okunaklı sözler, otomatik gizlenen kontroller ve isteğe bağlı saat.
+- **10.2 Book Flow ve Editorial Flow** — [Kitap](https://www.instagram.com/p/Dg_X46Mhn2i/) paragrafında fosforlu vurgu ve kıtalarda sayfa geçişi. [Kolajın ilk stiline](https://www.instagram.com/reel/DgOfs0QxWOf/) öncelik ver. Yatay ve dikey ekran için aynı kelimeleri ayrı diz. İkinci stili Kinetic Type içinde isteğe bağlı Glow Motion olarak değerlendir.
+- **10.3 Orbit Flow** — [Küre](https://www.instagram.com/reel/Dgd6aBpolvK/) çevresinde perspektifli sözler, merkezde net odak, azaltılmış hareket seçeneği.
+- **10.4 Live Wallpaper** — [VoxelWall](https://voxelwall.app/) referansıyla masaüstü simgelerinin arkasında beş özgün sahne prototipi. Yağmur, uzay, dalgalar, aurora ve albüm renkleri. Yerel frekans analizi, 15/30/60 FPS, pil tasarrufu ve oyun sırasında duraklatma.
+- **10.5** — İsteğe bağlı otomatik sahne seçimi, ayrı monitör görevleri, iki sayfalı kitap ve ortak ışık geçişleri. Her mod tek ekranda da kullanılabilmeli.
+
 Bu plan mevcut aşamalara isteğe bağlı görünümler ekler. Öncelik Windows sürümünü tamamlamak. [8.5 önizlemesindeki](PHASE85_PREVIEW.md) Spotify eşleşmesi, söz zamanlaması ve ışık performansı çalışmaları sürüyor. Aşağıdaki maddeler geliştirme hedefidir.
 
 ## 9.0 — Söz animasyonları

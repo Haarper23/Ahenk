@@ -20,7 +20,7 @@ namespace Ahenk.Tests
     {
         public static void RunAll()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.2", "P99.Version: AppVersionInfo is 10.0.0-rc.2");
+            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P99.Version: AppVersionInfo is 10.0.0-rc.3");
             TestLegacyCalibrationOneTimeMigration();
             TestManualSelectionSaveFailureAndResetToAutoUi();
             TestDocumentScopedRevisionIsolationAndSwap();
