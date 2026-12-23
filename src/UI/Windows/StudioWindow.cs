@@ -160,6 +160,7 @@ namespace Ahenk.UI.Windows
         public event Action ToggleDemoRequested;
         public event Action OpenFileRequested;
         public event Action OpenAlbumStageRequested;
+        public event Action OpenAlbumCinemaRequested;
         public event Action OpenWordsStageRequested;
         public event Action<FullscreenPresentationMode> OpenFullscreenModeRequested;
         public event Action TogglePlaybackRequested;

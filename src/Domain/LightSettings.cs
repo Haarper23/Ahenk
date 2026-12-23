@@ -924,7 +924,7 @@ namespace Ahenk.Domain
 
         public static string NormalizeFullscreenMode(string mode)
         {
-            if (mode == "AhenkCinema" || mode == "LyricDream" || mode == "AlbumGallery" || mode == "PanoramaImmersion" || mode == "AmbientScreensaver")
+            if (mode == "AhenkCinema" || mode == "LyricDream" || mode == "AlbumGallery" || mode == "PanoramaImmersion" || mode == "AmbientScreensaver" || mode == "AlbumCinema")
                 return mode;
             return "AhenkCinema";
         }

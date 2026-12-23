@@ -4,16 +4,16 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Ahenk")]
 [assembly: AssemblyProduct("Ahenk")]
-[assembly: AssemblyVersion("10.0.0.5")]
-[assembly: AssemblyFileVersion("10.0.0.5")]
-[assembly: AssemblyInformationalVersion("10.0.0-rc.3")]
+[assembly: AssemblyVersion("10.1.2.1")]
+[assembly: AssemblyFileVersion("10.1.2.1")]
+[assembly: AssemblyInformationalVersion("10.1.2-preview.1")]
 
 namespace Ahenk.App
 {
     internal static class AppVersionInfo
     {
-        public const string Version = "10.0.0-rc.3";
-        public const string PhaseTag = "Phase 10.0 RC3";
+        public const string Version = "10.1.2-preview.1";
+        public const string PhaseTag = "Phase 10.1.2 Album Cinema";
         public static readonly string BuildId = ComputeBuildId();
 
         public static string ExecutablePath

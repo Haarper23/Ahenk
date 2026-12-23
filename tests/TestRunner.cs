@@ -37,6 +37,8 @@ namespace Ahenk.Tests
         [STAThread]
         public static int Main(string[] args)
         {
+            if (args != null && args.Length == 2 && args[0] == "--album-cinema")
+                return AlbumCinemaTests.Run(args[1]);
             if (args != null && args.Length == 2 && args[0] == "--phase9")
             {
                 Phase4Tests.ExportPhase9(args[1]);

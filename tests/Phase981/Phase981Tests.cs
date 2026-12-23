@@ -36,7 +36,7 @@ namespace Ahenk.Tests
 
         static void TestVersionAndTokens981()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P981.Version: AppVersionInfo is 10.0.0-rc.3");
+            Assert.That(AppVersionInfo.Version == TestVersionExpectations.CurrentProductVersion, "P981.Version: AppVersionInfo is 10.1.0-preview.2");
             Assert.That(AhenkMotion.HoverMs == 110 && AhenkMotion.ButtonPressMs == 80 && AhenkMotion.ToggleMs == 160,
                 "P981.Motion: Micro timings match 110/80/160ms");
             Assert.That(AhenkMotion.PanelMs == 220 && AhenkMotion.PageMs == 240 && AhenkMotion.ThemeMs == 450 && AhenkMotion.AlbumMs == 550 && AhenkMotion.AtmosphereMs == 800,

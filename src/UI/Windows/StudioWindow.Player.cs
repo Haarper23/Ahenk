@@ -583,6 +583,14 @@ namespace Ahenk.UI.Windows
             stage.Children.Add(waitingStageOverlay);
 
             cover.Stretch = Stretch.Uniform;
+            cover.Cursor = Cursors.Hand;
+            cover.ToolTip = "Albüm Sineması tam ekranını aç";
+            cover.MouseLeftButtonDown += delegate (object s, MouseButtonEventArgs e)
+            {
+                if (e.Handled || cover.Source == null || waitingStageOverlay.Visibility == Visibility.Visible) return;
+                e.Handled = true;
+                Raise(OpenAlbumCinemaRequested);
+            };
             stage.Children.Add(jacket.Outgoing);
             stage.Children.Add(cover);
             stage.Children.Add(stageFrame);

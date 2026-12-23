@@ -1912,6 +1912,7 @@ namespace Ahenk.UI.Windows
             addFsChip("Sinema", FullscreenPresentationMode.AhenkCinema);
             addFsChip("Söz Düşü", FullscreenPresentationMode.LyricDream);
             addFsChip("Galeri", FullscreenPresentationMode.AlbumGallery);
+            addFsChip("Albüm Sineması", FullscreenPresentationMode.AlbumCinema);
             addFsChip("Panorama", FullscreenPresentationMode.PanoramaImmersion);
             addFsChip("Ambient · Ekran Koruyucu", FullscreenPresentationMode.AmbientScreensaver);
             displaysGroup.Children.Add(fsWrap);

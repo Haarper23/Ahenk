@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -59,8 +59,8 @@ namespace Ahenk.Tests
             AppDomain.CurrentDomain.UnhandledException += onUnhandled;
             try
             {
-                col.RecordCheck("RC2.VER.1", "technical", "Version is 10.0.0-rc.3", "10.0.0-rc.3", AppVersionInfo.Version, AppVersionInfo.Version == "10.0.0-rc.3");
-                col.RecordCheck("RC2.VER.2", "technical", "PhaseTag is Phase 10.0 RC3", "Phase 10.0 RC3", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == "Phase 10.0 RC3");
+                col.RecordCheck("RC2.VER.1", "technical", "Version is 10.1.0-preview.2", "10.1.0-preview.2", AppVersionInfo.Version, AppVersionInfo.Version == TestVersionExpectations.CurrentProductVersion);
+                col.RecordCheck("RC2.VER.2", "technical", "PhaseTag is Phase 10.1 Album Cinema", "Phase 10.1 Album Cinema", AppVersionInfo.PhaseTag, AppVersionInfo.PhaseTag == TestVersionExpectations.CurrentPhaseTag);
 
                 TestAll19StylesWordTimingAnd10MinDrift(col, run);
                 TestCodeFlowCharacterTimingAndRapSeek(col, run);
@@ -127,7 +127,7 @@ namespace Ahenk.Tests
             var allStyles = LyricFrameContext.AllStyleIds;
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC3 — All 19 Styles Word & Timeline Parity Matrix (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.1 Album Cinema — All 19 Styles Word & Timeline Parity Matrix (RunId: " + run.RunId + ")");
             sb.AppendLine();
             sb.AppendLine("| Style | Pre (0.2s) | W1-1ms (1.749s) | W1 (1.76s) | Next (4.6s) | Seek Back (2.5s) | 10-Min (597.5s) | Status |");
             sb.AppendLine("|---|---:|---:|---:|---:|---:|---:|---|");
@@ -238,7 +238,7 @@ namespace Ahenk.Tests
                 "c0<c1<c2<=c3 & paused constant", string.Format("{0}<{1}<{2}<={3} & pause={4}/{5}", chars[0], chars[1], chars[2], chars[3], paused1, paused2), monotonic);
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC3 — Code Flow Character Timing Validation (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.1 Album Cinema — Code Flow Character Timing Validation (RunId: " + run.RunId + ")");
             sb.AppendLine();
             sb.AppendLine("| Playback Time | Active Word | Visible Typed Chars | Status |");
             sb.AppendLine("|---:|---|---:|---|");
@@ -439,7 +439,7 @@ namespace Ahenk.Tests
                 "30/30 & heap<25MB & handles<100 & exc=0", string.Format("{0}/30 & heap={1}KB & handles={2} & exc={3}", lifecycleCyclesOk, run.SustainedHeapDeltaKb, run.SustainedHandleDelta, run.CapturedExceptionCount), ok);
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Phase 10.0 RC3 — Stress & Memory Retention Report (RunId: " + run.RunId + ")");
+            sb.AppendLine("# Phase 10.1 Album Cinema — Stress & Memory Retention Report (RunId: " + run.RunId + ")");
             sb.AppendLine("> Accelerated matrix: 100 genuinely distinct artwork bitmaps, 100 tracks/styles/tray toggles, 30x disable/re-enable coordinator lifecycle. 15–30 minute real wall-clock soak: `NOT VERIFIED`.");
             sb.AppendLine();
             sb.AppendLine("| Checkpoint | Post-GC Managed Heap (KB) | Process Handles | Threads |");
@@ -454,7 +454,7 @@ namespace Ahenk.Tests
             run.LongRunMd = sb.ToString();
 
             run.DisabledLifecycleMd = string.Format(
-                "# Phase 10.0 RC3 — Disabled Renderer Lifecycle (RunId: {0})\r\n\r\n"
+                "# Phase 10.1 Album Cinema — Disabled Renderer Lifecycle (RunId: {0})\r\n\r\n"
                 + "- 30x `SetCanonicalMonitorRole(d3, Disabled)` -> `ActiveViewports=2` -> `SetCanonicalMonitorRole(d3, Ambient)` -> `ActiveViewports=3`: `{1}/30` (`{2}`)\r\n"
                 + "- Event Subscription Cleanup: `MultiDisplayCoordinator.SyncOpenWindowsWithTopology` unsubscribes `RimControl.RenderCpuMeasured`, `Host.RenderCpuMeasured`, and `EscapePressed` before closing disabled stage windows.\r\n",
                 run.RunId, lifecycleCyclesOk, lifecycleCyclesOk == 30 ? "PASS" : "FAIL");

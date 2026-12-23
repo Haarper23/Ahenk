@@ -22,7 +22,7 @@ namespace Ahenk.Tests
     {
         public static void RunAll()
         {
-            Assert.That(AppVersionInfo.Version == "10.0.0-rc.3", "P995.Version: AppVersionInfo is 10.0.0-rc.3");
+            Assert.That(AppVersionInfo.Version == TestVersionExpectations.CurrentProductVersion, "P995.Version: AppVersionInfo is 10.1.0-preview.2");
             TestNarrowScreenQuickControlsDrawer();
             TestLegacyCalibrationOneTimeAtomicMigrationOnFirstRead();
             TestTrayColorEditorActiveIndexClamping();

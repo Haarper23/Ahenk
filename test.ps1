@@ -1,4 +1,5 @@
 param(
+    [switch]$AlbumCinema,
     [switch]$TimingOnly,
     [switch]$ExportPhase9Visuals,
     [switch]$BenchmarkTriple,
@@ -130,7 +131,10 @@ try {
     if ($compileExit -ne 0) {
         $exitCode = $compileExit
     } else {
-        if ($ExportPhase9Visuals) {
+        if ($AlbumCinema) {
+            & $outExe "--album-cinema" (Join-Path $PSScriptRoot "outputs\album-cinema")
+            $exitCode = $LASTEXITCODE
+        } elseif ($ExportPhase9Visuals) {
             & $outExe "--phase9" (Join-Path $PSScriptRoot "outputs\phase9")
             $exitCode = $LASTEXITCODE
         } elseif ($TimingOnly) {

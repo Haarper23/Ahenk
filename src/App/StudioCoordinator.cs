@@ -177,6 +177,11 @@ namespace Ahenk.App
             window.ToggleDemoRequested += ToggleDemo;
             window.OpenFileRequested += ChooseAudio;
             window.OpenAlbumStageRequested += delegate { OpenFullscreenMode(FullscreenPresentationMode.AlbumGallery); };
+            window.OpenAlbumCinemaRequested += delegate
+            {
+                if (lighting != null) lighting.FullscreenMode = FullscreenPresentationMode.AlbumCinema.ToString();
+                OpenFullscreenMode(FullscreenPresentationMode.AlbumCinema);
+            };
             window.OpenWordsStageRequested += delegate { OpenFullscreenMode(FullscreenPresentationMode.LyricDream); };
             window.OpenFullscreenModeRequested += OpenFullscreenMode;
             window.TogglePlaybackRequested += TogglePlayback;
@@ -1359,12 +1364,10 @@ namespace Ahenk.App
                 return;
             }
             OpenStage(mode != FullscreenPresentationMode.AlbumGallery, ambient && lighting.SelectedDisplayIds != null &&
-                lighting.SelectedDisplayIds.Count == 1 ? lighting.SelectedDisplayIds[0] : null);
-            if (theater != null)
-                theater.SetPresentationMode(mode);
+                lighting.SelectedDisplayIds.Count == 1 ? lighting.SelectedDisplayIds[0] : null, mode);
         }
 
-        void OpenStage(bool words, string selectedDevice = null)
+        void OpenStage(bool words, string selectedDevice = null, FullscreenPresentationMode? requestedMode = null)
         {
             automaticAmbient = false;
             if (multiDisplay.IsActive)
@@ -1379,13 +1382,15 @@ namespace Ahenk.App
                     overlay.Configure(lighting, activeStageDevice);
                 }
                 theater.SetStyle(currentStyle);
-                theater.SelectMode(words);
+                if (requestedMode.HasValue) theater.SetPresentationMode(requestedMode.Value);
+                else theater.SelectMode(words);
                 theater.Activate();
                 Draw();
                 return;
             }
 
             theater = new SessionStageWindow(window, TogglePlayback, words);
+            if (requestedMode.HasValue) theater.SetPresentationMode(requestedMode.Value);
             theater.SetStyle(currentStyle);
             theater.SetCustomStory(activeCustomStory);
             theater.ModeChanged += Draw;

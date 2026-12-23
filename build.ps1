@@ -1,3 +1,4 @@
+param([switch]$Preview)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -37,6 +38,7 @@ if ($stagedInfo.Length -le 0 -or [string]::IsNullOrWhiteSpace($stagedFv)) {
 }
 
 $outExe = Join-Path $PSScriptRoot "Ahenk.exe"
+if ($Preview -or $stagedPv -like '10.1.*-preview.*' -or $stagedPv -like '*-preview.*') { $outExe = Join-Path $PSScriptRoot "Ahenk.AlbumCinema.exe" }
 $backupExe = Join-Path $stagingRoot ("Ahenk.prev." + (Get-Date -Format "yyyyMMdd_HHmmss") + ".backup.exe")
 $hadExisting = Test-Path -LiteralPath $outExe
 $oldSha = if ($hadExisting) { (Get-FileHash -LiteralPath $outExe -Algorithm SHA256).Hash } else { "" }

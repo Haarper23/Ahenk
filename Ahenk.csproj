@@ -74,6 +74,9 @@
     <Compile Include="src\UI\Controls\LyricsDiagnosticsPanel.cs"/>
     <Compile Include="src\UI\Controls\LyricStyleGalleryControl.cs"/>
     <Compile Include="src\UI\Controls\AmbientScene.cs"/>
+    <Compile Include="src\UI\Controls\AlbumCinemaBackdrop.cs"/>
+    <Compile Include="src\UI\Controls\AlbumCinemaLyrics.cs"/>
+    <Compile Include="src\UI\Controls\AlbumCinemaScene.cs"/>
     <Compile Include="src\UI\Controls\OnboardingOverlay.cs"/>
     <Compile Include="src\UI\Controls\PresetGalleryControl.cs"/>
     <Compile Include="src\UI\Controls\Rim.cs"/>

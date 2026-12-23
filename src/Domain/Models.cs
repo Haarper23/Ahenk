@@ -46,7 +46,8 @@ namespace Ahenk.Domain
         LyricDream,
         AlbumGallery,
         PanoramaImmersion,
-        AmbientScreensaver
+        AmbientScreensaver,
+        AlbumCinema
     }
 
     internal enum LyricCacheKind

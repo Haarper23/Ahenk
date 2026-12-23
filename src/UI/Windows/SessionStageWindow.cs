@@ -44,6 +44,22 @@ namespace Ahenk.UI.Windows
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, Tween(from, to, ms));
         }
 
+        internal void Cancel(Image cover)
+        {
+            token.NextGeneration();
+            if (cover != null)
+            {
+                cover.BeginAnimation(UIElement.OpacityProperty, null);
+                cover.Opacity = 1.0;
+                cover.RenderTransform = Transform.Identity;
+                cover.OpacityMask = null;
+            }
+            Outgoing.BeginAnimation(UIElement.OpacityProperty, null);
+            Outgoing.Opacity = 1.0;
+            Outgoing.RenderTransform = Transform.Identity;
+            Outgoing.Source = null;
+        }
+
         internal void Set(Image cover, ImageSource next, bool reduced, string configured = "Automatic")
         {
             bool unchanged = ReferenceEquals(cover.Source, next);
@@ -124,6 +140,8 @@ namespace Ahenk.UI.Windows
         readonly Grid albumLights = new Grid { IsHitTestVisible = false };
         readonly Grid ambientLayer = new Grid { Background = Brushes.Black, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         readonly AmbientScene ambientScene = new AmbientScene();
+        AlbumCinemaScene cinema;
+        readonly Button sleeveButton = new Button { Content = "Kapak  ·  C", Visibility = Visibility.Collapsed, Margin = new Thickness(4,0,4,0) };
         internal LyricStageHost AmbientHost { get { return ambientWords; } }
         readonly LyricStageHost ambientWords = new LyricStageHost { ClipToBounds = true };
         readonly TextBlock galleryLyric = new TextBlock
@@ -381,6 +399,8 @@ namespace Ahenk.UI.Windows
             goldenBtn.Click += delegate { if (GoldenConstellationRequested != null) GoldenConstellationRequested(); };
             buttons.Children.Add(goldenBtn);
 
+            sleeveButton.Click += delegate { if (cinema != null) cinema.ToggleSleeve(); };
+            buttons.Children.Add(sleeveButton);
             buttons.Children.Add(switchMode);
             switchMode.Margin = new Thickness(4, 0, 0, 0);
             switchMode.Click += delegate { SelectMode(!wordsMode); };
@@ -435,6 +455,7 @@ namespace Ahenk.UI.Windows
                 Wake();
                 if (e.Key == Key.Escape) { Close(); e.Handled = true; }
                 else if (e.Key == Key.Space && !(Keyboard.FocusedElement is Button)) { toggle(); e.Handled = true; }
+                else if (e.Key == Key.C && cinema != null) { cinema.ToggleSleeve(); e.Handled = true; }
                 else if (e.Key == Key.C && presentationMode == FullscreenPresentationMode.AhenkCinema)
                 {
                     cinemaAlbumRight = !cinemaAlbumRight;
@@ -448,6 +469,7 @@ namespace Ahenk.UI.Windows
                 else if (e.Key == Key.F3) { SetPresentationMode(FullscreenPresentationMode.AlbumGallery); e.Handled = true; }
                 else if (e.Key == Key.F4) { SetPresentationMode(FullscreenPresentationMode.PanoramaImmersion); e.Handled = true; }
                 else if (e.Key == Key.F5) { SetPresentationMode(FullscreenPresentationMode.AmbientScreensaver); e.Handled = true; }
+                else if (e.Key == Key.F6) { SetPresentationMode(FullscreenPresentationMode.AlbumCinema); e.Handled = true; }
                 else if (e.Key >= Key.D1 && e.Key <= Key.D9)
                 {
                     int idx = e.Key - Key.D1;
@@ -470,7 +492,18 @@ namespace Ahenk.UI.Windows
                 else Place(bounds);
                 Wake();
             };
-            Closed += delegate { inactivity.Stop(); };
+            Closed += delegate
+            {
+                inactivity.Stop();
+                CancelCrossfade();
+                jacket.Cancel(cover);
+                if (cinema != null)
+                {
+                    cinema.Release();
+                    canvas.Children.Remove(cinema);
+                    cinema = null;
+                }
+            };
             SelectMode(words);
         }
 
@@ -636,16 +669,19 @@ namespace Ahenk.UI.Windows
             }
             finally { suppressingStyleSelect = false; }
 
+            bool showStyleControls = wordsMode
+                && presentationMode != FullscreenPresentationMode.AmbientScreensaver
+                && presentationMode != FullscreenPresentationMode.AlbumCinema;
             var activeBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#654938"));
             var idleBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34323C"));
             for (int i = 0; i < styleButtons.Count; i++)
             {
                 var itemStyle = (LyricStyleId)styleButtons[i].Tag;
                 styleButtons[i].Background = itemStyle == style ? activeBg : idleBg;
-                styleButtons[i].Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
+                styleButtons[i].Visibility = showStyleControls ? Visibility.Visible : Visibility.Collapsed;
             }
-            styleSelector.Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
-            goldenBtn.Visibility = wordsMode ? Visibility.Visible : Visibility.Collapsed;
+            styleSelector.Visibility = showStyleControls ? Visibility.Visible : Visibility.Collapsed;
+            goldenBtn.Visibility = showStyleControls ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public void SelectMode(bool words)
@@ -662,7 +698,20 @@ namespace Ahenk.UI.Windows
 
             bool showAlbum = mode == FullscreenPresentationMode.AlbumGallery
                 || mode == FullscreenPresentationMode.AhenkCinema;
-            bool showSky = mode != FullscreenPresentationMode.AlbumGallery;
+            bool cinematic = mode == FullscreenPresentationMode.AlbumCinema;
+            sleeveButton.Visibility = cinematic ? Visibility.Visible : Visibility.Collapsed;
+            if (cinematic && cinema == null)
+            {
+                cinema = new AlbumCinemaScene();
+                canvas.Children.Insert(canvas.Children.IndexOf(empty), cinema);
+            }
+            else if (!cinematic && cinema != null)
+            {
+                cinema.Release();
+                canvas.Children.Remove(cinema);
+                cinema = null;
+            }
+            bool showSky = mode != FullscreenPresentationMode.AlbumGallery && !cinematic;
 
             album.Visibility = showAlbum ? Visibility.Visible : Visibility.Hidden;
             albumLights.Visibility = (showAlbum || mode == FullscreenPresentationMode.AmbientScreensaver) ? Visibility.Visible : Visibility.Hidden;
@@ -675,9 +724,9 @@ namespace Ahenk.UI.Windows
             empty.Visibility = Visibility.Hidden;
             switchMode.Content = wordsMode ? "Albüm görünümü" : "Söz sahnesi";
             for (int i = 0; i < styleButtons.Count; i++)
-                styleButtons[i].Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
-            styleSelector.Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
-            goldenBtn.Visibility = wordsMode && !ambient ? Visibility.Visible : Visibility.Collapsed;
+                styleButtons[i].Visibility = showSky && !ambient ? Visibility.Visible : Visibility.Collapsed;
+            styleSelector.Visibility = showSky && !ambient ? Visibility.Visible : Visibility.Collapsed;
+            goldenBtn.Visibility = showSky && !ambient ? Visibility.Visible : Visibility.Collapsed;
             ArrangeAlbum();
             Wake();
             if (ModeChanged != null) ModeChanged();
@@ -754,7 +803,7 @@ namespace Ahenk.UI.Windows
             artist.Visibility = showMeta ? Visibility.Visible : Visibility.Collapsed;
             title.Text = track;
             artist.Text = string.IsNullOrWhiteSpace(by) ? provider : by;
-            if (cover.Source != image || (reducedMotion && (cover.HasAnimatedProperties || cover.OpacityMask != null || jacket.Outgoing.Source != null)))
+            if (cinema == null && (cover.Source != image || (reducedMotion && (cover.HasAnimatedProperties || cover.OpacityMask != null || jacket.Outgoing.Source != null))))
             {
                 jacket.Set(cover, image, reducedMotion, settings == null ? null : settings.TrackTransitionStyle);
                 backdrop.Source = image;
@@ -781,7 +830,15 @@ namespace Ahenk.UI.Windows
             bool ambient = presentationMode == FullscreenPresentationMode.AmbientScreensaver;
             double intro = wordsMode && !ambient && presentationMode != FullscreenPresentationMode.AhenkCinema ? LrcParser.IntroRemaining(lines, lyricTime) : 0;
             introStrip.Visibility = intro > 0 && showMeta ? Visibility.Visible : Visibility.Collapsed;
-            if (ambient)
+            if (cinema != null)
+            {
+                intro = 0;
+                introStrip.Visibility = Visibility.Collapsed;
+                cinema.Update(image, timingKind == LyricTimingKind.PlainText || timingKind == LyricTimingKind.Instrumental ? null : lines,
+                    lyricTime, audioLevel, active, reducedMotion, showMeta ? track : "", showMeta ? artist.Text : "",
+                    showMeta && settings != null && settings.ScreensaverShowClock, settings == null ? "Automatic" : settings.TrackTransitionStyle, lastSkyPrimary);
+            }
+            else if (ambient)
             {
                 var s = settings ?? new LightSettings();
                 album.Visibility = backdrop.Visibility = albumLights.Visibility = sky.Visibility = empty.Visibility = Visibility.Hidden;
